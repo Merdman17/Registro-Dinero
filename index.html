@@ -419,9 +419,9 @@ $('#fmm').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     toast('Leyendo la copia…', true);
-    if (!window.initSqlJs) await loadScript('vendor/sql-wasm.js');
+    if (!window.initSqlJs) await loadScript('sql-wasm.js');
     if (!window.fromMoneyManager) await loadScript('mm-import.js');
-    const SQL = await initSqlJs({ locateFile: n => 'vendor/' + n });
+    const SQL = await initSqlJs({ locateFile: n => n });
     hideToast(); await replaceWith(fromMoneyManager(SQL, new Uint8Array(await f.arrayBuffer())), 'Copia de la app anterior');
   } catch (err) { hideToast(); alert('No se pudo importar: ' + err.message); }
 };
