@@ -23,7 +23,7 @@ header.top{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(10p
 header.top h1{font-size:20px;margin:0;flex:1}
 .mnav{display:flex;align-items:center;gap:2px}
 .mnav button{border:0;background:var(--card);box-shadow:var(--shadow);width:36px;height:36px;border-radius:50%;font-size:18px}
-.mnav span{min-width:128px;text-align:center;font-weight:600;font-size:15px}
+.mnav span{min-width:128px;white-space:nowrap;text-align:center;font-weight:600;font-size:15px}
 main{padding:0 16px 16px;max-width:640px;margin:0 auto}
 .card{background:var(--card);border-radius:20px;padding:16px;margin:12px 0;box-shadow:var(--shadow)}
 .card h2{font-size:15px;margin:0 0 12px;color:var(--soft);font-weight:600;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
@@ -195,7 +195,7 @@ const fresh = () => ({ v: 1, settings: { limit: 1000 }, cats: DEFAULT_CATS.map((
 
 let D = null, CK = null, SALT = null;
 const now0 = new Date();
-const V = { tab: 'inicio', y: now0.getFullYear(), m: now0.getMonth(), filt: 'todos', q: '', gtype: 'gasto' };
+const V = { tab: 'inicio', y: now0.getFullYear(), m: now0.getMonth(), filt: 'todos', q: '', gtype: 'gasto', gper: 'mes', wk: null, gfrom: null, gto: null, cmp: 'ahorro' };
 
 // ---------- guardado (con cifrado si hay PIN) ----------
 const b64 = u8 => btoa(String.fromCharCode(...u8)), ub64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -250,11 +250,13 @@ const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLow
 // ---------- pintado ----------
 function setTab(t) { V.tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
 function render() {
-  $('#mlabel').textContent = cap(MES.format(new Date(V.y, V.m, 1)).replace(' de ', ' '));
+  $('#mlabel').textContent = V.tab === 'graf' ? gRange().label : mLabel(V.y, V.m);
   $('#mnav').hidden = V.tab === 'ajustes';
+  $('#prev').style.visibility = $('#next').style.visibility = V.tab === 'graf' && V.gper === 'periodo' ? 'hidden' : '';
   $('#title').textContent = { inicio: 'Cuentas', movs: 'Movimientos', graf: 'Gráficos', ajustes: 'Ajustes' }[V.tab];
   $('#main').innerHTML = { inicio: rInicio, movs: rMovs, graf: rGraf, ajustes: rAjustes }[V.tab]();
   if (V.tab === 'ajustes') bindAjustes();
+  if (V.tab === 'graf' && $('#gfrom')) { $('#gfrom').onchange = e => { V.gfrom = e.target.value; render(); }; $('#gto').onchange = e => { V.gto = e.target.value; render(); }; }
   if (V.tab === 'movs') { const s = $('#q'); s.value = V.q; s.oninput = () => { V.q = s.value; const p = s.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); }; }
 }
 
@@ -331,30 +333,111 @@ function rMovs() {
   return h;
 }
 
+// ---------- gráficos: periodos ----------
+const DCORTO = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' });
+const dc = s => DCORTO.format(pISO(s)).replace('.', '');
+const mondayOf = s => { const d = pISO(s); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return iso(d); };
+const addDays = (s, n) => { const d = pISO(s); d.setDate(d.getDate() + n); return iso(d); };
+const sumT = (list, type) => r2(list.reduce((s, x) => s + (x.type === type ? x.amount : 0), 0));
+const mLabel = (y, m) => cap(MES.format(new Date(y, m, 1)).replace(' de ', ' '));
+function gRange() {
+  const P = V.gper;
+  if (P === 'semana') { const a = V.wk || mondayOf(today()), b = addDays(a, 6); return { a, b, label: dc(a) + ' – ' + dc(b) }; }
+  if (P === 'anual') return { a: V.y + '-01-01', b: V.y + '-12-31', label: String(V.y) };
+  if (P === 'periodo') { let a = V.gfrom || (new Date().getFullYear() + '-01-01'), b = V.gto || today(); if (a > b) [a, b] = [b, a]; return { a, b, label: dc(a) + ' – ' + dc(b) }; }
+  return { a: mkey(V.y, V.m) + '-01', b: mkey(V.y, V.m) + '-' + pad(dim(V.y, V.m)), label: mLabel(V.y, V.m) };
+}
+function shift(dir) {
+  if (V.tab === 'graf' && V.gper === 'semana') V.wk = addDays(V.wk || mondayOf(today()), 7 * dir);
+  else if (V.tab === 'graf' && V.gper === 'anual') V.y += dir;
+  else { const d = new Date(V.y, V.m + dir, 1); V.y = d.getFullYear(); V.m = d.getMonth(); }
+  render();
+}
+
+function barsChart(ms, title, hint) {
+  const top = Math.max(ms[0].lim ? D.settings.limit : 0, ...ms.map(x => Math.max(x.g, x.i))) * 1.05 || 1, W = 336, H = 170, n = ms.length, bw = (W - 16) / n, py = v => H - 20 - v / top * (H - 34);
+  const every = n > 14 ? Math.ceil(n / 12) : 1;
+  return `<section class="card"><h2>${title} <small>${hint || ''}</small></h2><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(title)}: ingresos y gastos">
+    ${ms[0].lim ? `<line x1="8" x2="${W - 8}" y1="${py(D.settings.limit)}" y2="${py(D.settings.limit)}" stroke="var(--muted)" stroke-dasharray="4 4"/>` : ''}
+    ${ms.map((x, k) => { const X = 8 + k * bw; return `<g ${x.ym ? `data-ym="${x.ym}"` : ''} style="cursor:${x.ym ? 'pointer' : 'default'}"><rect x="${X}" y="0" width="${bw}" height="${H}" fill="transparent"/>
+      <rect x="${X + bw * .14}" y="${py(x.i)}" width="${bw * .34}" height="${Math.max(0, H - 20 - py(x.i))}" rx="3" fill="var(--good)" fill-opacity="${x.on ? 1 : .45}"/>
+      <rect x="${X + bw * .52}" y="${py(x.g)}" width="${bw * .34}" height="${Math.max(0, H - 20 - py(x.g))}" rx="3" fill="var(--accent)" fill-opacity="${x.on ? 1 : .55}"/>
+      ${k % every === 0 ? `<text x="${X + bw / 2}" y="${H - 5}" text-anchor="middle" style="${x.on ? 'fill:var(--ink);font-weight:700' : ''}">${x.lbl}</text>` : ''}</g>`; }).join('')}</svg>
+    <div class="legend num" style="margin-top:6px"><span><i style="background:var(--good)"></i>Ingresos</span><span><i style="background:var(--accent)"></i>Gastos</span>${ms[0].lim ? `<span style="margin-left:auto">Límite ${eur0(D.settings.limit)}</span>` : ''}</div>`;
+}
+const mShort = (y, m) => MESC.format(new Date(y, m, 1)).replace('.', '').slice(0, 3);
+function monthItem(y, m, on) { const s = stats(y, m); return { y, m, g: s.gas + s.pend, i: s.ing, on, lim: true, ym: y + '-' + m, lbl: mShort(y, m) }; }
+
+// Acumulado del año (ahorro, gastos o ingresos) frente al año anterior, con previsión
+function cum(Y, kind, upto) {
+  const c = Array(13).fill(0), pre = Y + '-';
+  for (const x of D.tx) if (x.date.startsWith(pre) && x.date <= upto) c[+x.date.slice(5, 7)] += kind === 'ahorro' ? (x.type === 'ingreso' ? x.amount : -x.amount) : (x.type === kind ? x.amount : 0);
+  for (let i = 1; i <= 12; i++) c[i] += c[i - 1];
+  return c.map(r2);
+}
+function yearCompare(Y) {
+  const n = new Date(), CY = n.getFullYear(), t = today(), kind = V.cmp, word = { ahorro: 'Ahorro', gasto: 'Gastos', ingreso: 'Ingresos' }[kind];
+  if (Y > CY) return '';
+  const cur = Y === CY, upto = cur ? t : Y + '-12-31', c = cum(Y, kind, upto), p = cum(Y - 1, kind, (Y - 1) + '-12-31');
+  const hasPrev = D.tx.some(x => x.date.startsWith((Y - 1) + '-'));
+  const curM = cur ? n.getMonth() : 12, frac = cur ? n.getDate() / dim(CY, n.getMonth()) : 0, xNow = curM + frac, ytd = c[12];
+  const sameDay = cur ? cum(Y - 1, kind, (Y - 1) + t.slice(4))[12] : p[12];
+  const avg = cur && curM >= 1 ? c[curM] / curM : null, proj = avg !== null ? r2(ytd + avg * (12 - xNow)) : null;
+  const pts = [[0, 0]]; for (let i = 1; i <= Math.min(curM, 12); i++) pts.push([i, c[i]]); if (cur) pts.push([xNow, ytd]);
+  const all = [0, ...pts.map(q => q[1]), ...(hasPrev ? p : []), ...(proj !== null ? [proj] : [])], lo = Math.min(...all), hi = Math.max(...all) || 1, span = (hi - lo) || 1;
+  const W = 336, H = 190, px = x => 10 + x / 12 * (W - 20), py = v => 12 + (hi - v) / span * (H - 36);
+  const line = arr => arr.map(([x, v]) => px(x).toFixed(1) + ',' + py(v).toFixed(1)).join(' ');
+  const prevPts = p.map((v, i) => [i, v]);
+  const diff = r2(ytd - sameDay), better = kind === 'gasto' ? diff <= 0 : diff >= 0;
+  const sign = v => (v >= 0 ? '+' : '−') + eur0(Math.abs(v));
+  let h = `<section class="card"><h2>${word} acumulado ${Y} <small>frente a ${Y - 1}</small></h2>
+    <div class="chips" style="margin:-4px 0 6px">${[['ahorro', 'Ahorro'], ['gasto', 'Gastos'], ['ingreso', 'Ingresos']].map(([k, l]) => `<button class="chip ${kind === k ? 'on' : ''}" data-cmp="${k}">${l}</button>`).join('')}</div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${word} acumulado de ${Y} y de ${Y - 1}">
+    ${lo < 0 ? `<line x1="${px(0)}" x2="${px(12)}" y1="${py(0)}" y2="${py(0)}" stroke="var(--line)" stroke-width="1.5"/>` : ''}
+    ${hasPrev ? `<polyline points="${line(prevPts)}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round"/>` : ''}
+    ${proj !== null ? `<polyline points="${line([[xNow, ytd], [12, proj]])}" fill="none" stroke="var(--accent)" stroke-opacity=".6" stroke-width="2.5" stroke-dasharray="6 5"/><circle cx="${px(12)}" cy="${py(proj)}" r="4" fill="var(--card)" stroke="var(--accent)" stroke-width="2"/>` : ''}
+    <polyline points="${line(pts)}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    ${cur ? `<circle cx="${px(xNow)}" cy="${py(ytd)}" r="5" fill="var(--accent)" stroke="var(--card)" stroke-width="2"/>` : ''}
+    ${'EFMAMJJASOND'.split('').map((l, i) => `<text x="${px(i + .5)}" y="${H - 4}" text-anchor="middle">${l}</text>`).join('')}</svg>
+    <div class="legend" style="margin-top:6px"><span><i style="background:var(--accent)"></i>${Y}</span>${hasPrev ? `<span><i style="background:var(--muted)"></i>${Y - 1}</span>` : ''}${proj !== null ? '<span><i style="background:var(--accent);opacity:.5"></i>Previsión</span>' : ''}</div>
+    <div style="margin-top:8px">
+    <div class="field num"><span>${Y} ${cur ? 'hasta hoy' : 'completo'}</span><b>${eur0(ytd)}</b></div>`;
+  if (hasPrev) h += `${cur ? `<div class="field num"><span>${Y - 1} a ${dc(t)}</span><span>${eur0(sameDay)} <b class="${better ? 'pos' : 'neg'}">(${sign(diff)})</b></span></div>` : ''}
+    <div class="field num"><span>${Y - 1} completo</span><span>${eur0(p[12])}${cur ? '' : ` <b class="${(kind === 'gasto' ? ytd <= p[12] : ytd >= p[12]) ? 'pos' : 'neg'}">(${sign(ytd - p[12])})</b>`}</span></div>`;
+  if (proj !== null) h += `<div class="field num"><span>Previsión a 31 dic${hasPrev ? `<br><small style="color:var(--soft)">${sign(proj - p[12])} frente a ${Y - 1}</small>` : ''}</span><b>${eur0(proj)}</b></div>`;
+  h += `</div>${proj !== null ? `<p class="hint">La previsión sigue la media de los meses cerrados de ${Y} (${eur0(avg)} al mes).</p>` : ''}</section>`;
+  return h;
+}
+
 function rGraf() {
-  const { y, m } = V, list = inMonth(y, m), bc = byCat(list, V.gtype), ent = Object.entries(bc).sort((a, b) => b[1] - a[1]), tot = ent.reduce((a, [, v]) => a + v, 0);
-  let h = `<div class="seg" id="gseg" style="margin-top:8px"><button data-t="gasto" class="g ${V.gtype === 'gasto' ? 'on' : ''}">Gastos</button><button data-t="ingreso" class="i ${V.gtype === 'ingreso' ? 'on' : ''}">Ingresos</button></div>`;
-  if (!tot) h += `<div class="card"><div class="empty">Sin ${V.gtype === 'gasto' ? 'gastos' : 'ingresos'} este mes.</div></div>`;
+  const P = V.gper, R = gRange(), t = today(), cut = R.b > t && R.a <= t, b = cut ? t : R.b;
+  const list = D.tx.filter(x => x.date >= R.a && x.date <= b), ing = sumT(list, 'ingreso'), gas = sumT(list, 'gasto'), aho = r2(ing - gas);
+  let h = `<div class="chips" style="margin-top:6px">${[['semana', 'Semana'], ['mes', 'Mes'], ['anual', 'Año'], ['periodo', 'Período']].map(([k, l]) => `<button class="chip ${P === k ? 'on' : ''}" data-gp="${k}">${l}</button>`).join('')}</div>`;
+  if (P === 'periodo') h += `<div class="row" style="margin-top:4px"><label style="flex:1;font-size:13px;color:var(--soft)">Desde<input id="gfrom" class="inp" type="date" value="${R.a}"></label><label style="flex:1;font-size:13px;color:var(--soft)">Hasta<input id="gto" class="inp" type="date" value="${R.b}"></label></div>`;
+  h += `<div class="tiles num"><div class="tile"><div class="k">Ingresos</div><div class="v pos">${eur0(ing)}</div></div><div class="tile"><div class="k">Gastos</div><div class="v">${eur0(gas)}</div></div><div class="tile"><div class="k">Ahorro${ing > 0 ? ' · ' + Math.round(aho / ing * 100) + '%' : ''}</div><div class="v ${aho >= 0 ? 'pos' : 'neg'}">${aho >= 0 ? '' : '−'}${eur0(Math.abs(aho))}</div></div></div>`;
+  if (cut) h += `<p class="hint" style="margin:-4px 4px 4px">Hasta hoy, ${dc(t)}. No cuenta lo que está por pagar.</p>`;
+  if (P === 'anual') h += yearCompare(V.y);
+  // reparto por categoría
+  const bc = byCat(list, V.gtype), ent = Object.entries(bc).sort((a, b) => b[1] - a[1]), tot = ent.reduce((a, [, v]) => a + v, 0);
+  const nMonths = P === 'anual' ? (cut ? new Date().getMonth() + 1 : 12) : 0;
+  h += `<div class="seg" id="gseg" style="margin-top:12px"><button data-t="gasto" class="g ${V.gtype === 'gasto' ? 'on' : ''}">Gastos</button><button data-t="ingreso" class="i ${V.gtype === 'ingreso' ? 'on' : ''}">Ingresos</button></div>`;
+  if (!tot) h += `<div class="card"><div class="empty">Sin ${V.gtype === 'gasto' ? 'gastos' : 'ingresos'} en este período.</div></div>`;
   else {
-    const R = 52, C = 2 * Math.PI * R; let off = 0;
-    const segs = ent.map(([id, v], i) => { const len = v / tot * C, s = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${COLORS[i % COLORS.length]}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 1.5)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"/>`; off += len; return s; }).join('');
-    h += `<section class="card"><h2>${V.gtype === 'gasto' ? 'Gastos' : 'Ingresos'} por categoría</h2><div class="donut"><svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Reparto por categoría">${segs}<text x="70" y="66" text-anchor="middle" style="font-size:11px">Total</text><text x="70" y="84" text-anchor="middle" style="font-size:16px;font-weight:800;fill:var(--ink)">${eur0(tot)}</text></svg>
+    const RR = 52, C = 2 * Math.PI * RR; let off = 0;
+    const segs = ent.map(([id, v], i) => { const len = v / tot * C, s = `<circle r="${RR}" cx="70" cy="70" fill="none" stroke="${COLORS[i % COLORS.length]}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 1.5)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"/>`; off += len; return s; }).join('');
+    h += `<section class="card"><h2>${V.gtype === 'gasto' ? 'Gastos' : 'Ingresos'} por categoría${nMonths ? ' <small>media al mes</small>' : ''}</h2><div class="donut"><svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Reparto por categoría">${segs}<text x="70" y="66" text-anchor="middle" style="font-size:11px">Total</text><text x="70" y="84" text-anchor="middle" style="font-size:16px;font-weight:800;fill:var(--ink)">${eur0(tot)}</text></svg>
       <div class="leg num">${ent.slice(0, 7).map(([id, v], i) => `<div><i style="background:${COLORS[i % COLORS.length]}"></i><span>${esc(catOf(id).emoji + ' ' + catOf(id).name)}</span><b>${Math.round(v / tot * 100)}%</b></div>`).join('')}${ent.length > 7 ? `<div style="color:var(--soft)">y ${ent.length - 7} más</div>` : ''}</div></div>
-      <div style="margin-top:10px">${ent.map(([id, v], i) => `<div class="crow"><div class="emo">${esc(catOf(id).emoji)}</div><div class="n">${esc(catOf(id).name)}</div><div class="a num">${eur(v)}</div><div class="bar"><b style="width:${v / ent[0][1] * 100}%;background:${COLORS[i % COLORS.length]}"></b></div></div>`).join('')}</div></section>`;
+      <div style="margin-top:10px">${ent.map(([id, v], i) => `<div class="crow"><div class="emo">${esc(catOf(id).emoji)}</div><div class="n">${esc(catOf(id).name)}</div><div class="a num">${eur(v)}${nMonths ? `<br><small>${eur0(v / nMonths)}/mes</small>` : ''}</div><div class="bar"><b style="width:${v / ent[0][1] * 100}%;background:${COLORS[i % COLORS.length]}"></b></div></div>`).join('')}</div></section>`;
   }
-  // 12 meses
-  const ms = []; for (let i = 11; i >= 0; i--) { const d = new Date(y, m - i, 1); const s = stats(d.getFullYear(), d.getMonth()); ms.push({ y: d.getFullYear(), m: d.getMonth(), g: s.gas + s.pend, i: s.ing }); }
-  const top = Math.max(D.settings.limit, ...ms.map(x => Math.max(x.g, x.i))) * 1.05 || 1, W = 336, H = 170, bw = (W - 16) / 12, py = v => H - 20 - v / top * (H - 34);
-  const done = ms.filter(x => x.g > 0 && new Date(x.y, x.m + 1, 1) <= new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-  const avg = done.length ? done.reduce((a, x) => a + x.g, 0) / done.length : 0, avgI = done.length ? done.reduce((a, x) => a + x.i, 0) / done.length : 0;
-  h += `<section class="card"><h2>Últimos 12 meses <small>toca un mes para verlo</small></h2><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Gastos e ingresos de los últimos 12 meses">
-    <line x1="8" x2="${W - 8}" y1="${py(D.settings.limit)}" y2="${py(D.settings.limit)}" stroke="var(--muted)" stroke-dasharray="4 4"/>
-    ${ms.map((x, k) => { const X = 8 + k * bw, on = x.y === y && x.m === m; return `<g data-ym="${x.y}-${x.m}" style="cursor:pointer"><rect x="${X}" y="0" width="${bw}" height="${H}" fill="transparent"/>
-      <rect x="${X + bw * .14}" y="${py(x.i)}" width="${bw * .34}" height="${Math.max(0, H - 20 - py(x.i))}" rx="3" fill="var(--good)" fill-opacity="${on ? 1 : .45}"/>
-      <rect x="${X + bw * .52}" y="${py(x.g)}" width="${bw * .34}" height="${Math.max(0, H - 20 - py(x.g))}" rx="3" fill="var(--accent)" fill-opacity="${on ? 1 : .55}"/>
-      <text x="${X + bw / 2}" y="${H - 5}" text-anchor="middle" style="${on ? 'fill:var(--ink);font-weight:700' : ''}">${MESC.format(new Date(x.y, x.m, 1)).replace('.', '').slice(0, 3)}</text></g>`; }).join('')}</svg>
-    <div class="legend num" style="margin-top:6px"><span><i style="background:var(--good)"></i>Ingresos</span><span><i style="background:var(--accent)"></i>Gastos</span><span style="margin-left:auto">Límite ${eur0(D.settings.limit)}</span></div>
-    ${done.length ? `<p class="hint num">Media mensual: gastos ${eur0(avg)}, ingresos ${eur0(avgI)}, ahorro ${eur0(avgI - avg)}.</p>` : ''}</section>`;
+  // evolución
+  if (P === 'mes') { const ms = []; for (let i = 11; i >= 0; i--) { const d = new Date(V.y, V.m - i, 1); ms.push(monthItem(d.getFullYear(), d.getMonth(), i === 0)); }
+    const nn = new Date(), done = ms.filter(x => x.g > 0 && new Date(x.y, x.m + 1, 1) <= new Date(nn.getFullYear(), nn.getMonth(), 1));
+    const avg = done.length ? done.reduce((a, x) => a + x.g, 0) / done.length : 0, avgI = done.length ? done.reduce((a, x) => a + x.i, 0) / done.length : 0;
+    h += barsChart(ms, 'Últimos 12 meses', 'toca un mes para verlo') + (done.length ? `<p class="hint num">Media mensual: gastos ${eur0(avg)}, ingresos ${eur0(avgI)}, ahorro ${eur0(avgI - avg)}.</p>` : '') + '</section>'; }
+  if (P === 'anual') h += barsChart(Array.from({ length: 12 }, (_, i) => monthItem(V.y, i, false)), 'Mes a mes en ' + V.y, 'toca un mes para verlo') + '</section>';
+  if (P === 'periodo') { const ms = []; let d = pISO(R.a); d = new Date(d.getFullYear(), d.getMonth(), 1); const e = pISO(R.b); while (d <= e && ms.length < 36) { ms.push(monthItem(d.getFullYear(), d.getMonth(), false)); d = new Date(d.getFullYear(), d.getMonth() + 1, 1); } if (ms.length > 1) h += barsChart(ms, 'Mes a mes', 'meses completos') + '</section>'; }
+  if (P === 'semana') { const days = Array.from({ length: 7 }, (_, i) => addDays(R.a, i)).map(s => { const l = D.tx.filter(x => x.date === s); return { g: sumT(l, 'gasto'), i: sumT(l, 'ingreso'), on: s === t, lbl: new Intl.DateTimeFormat('es-ES', { weekday: 'narrow' }).format(pISO(s)) }; });
+    h += barsChart(days, 'Día a día') + '</section>'; }
   return h;
 }
 
@@ -376,7 +459,7 @@ function rAjustes() {
     <button class="btn ghost full" id="smm" style="margin-top:8px">Importar de la app anterior</button>
     <p class="hint">Los datos solo están en este móvil. Guarda una copia de vez en cuando: si borras los datos del navegador o desinstalas la app, se pierden. ${D.tx.length} movimientos.</p>
     <button class="btn danger full" id="swipe" style="margin-top:12px">Borrar todos los datos</button></section>
-  <p class="hint" style="text-align:center">Cuentas · versión 1.2 · sin anuncios ni conexión</p>`;
+  <p class="hint" style="text-align:center">Cuentas · versión 1.3 · sin anuncios ni conexión</p>`;
 }
 
 function bindAjustes() {
@@ -491,14 +574,16 @@ const hideToast = () => { $('#toast').hidden = true; };
 
 // ---------- eventos generales ----------
 $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); };
-$('#prev').onclick = () => { const d = new Date(V.y, V.m - 1, 1); V.y = d.getFullYear(); V.m = d.getMonth(); render(); };
-$('#next').onclick = () => { const d = new Date(V.y, V.m + 1, 1); V.y = d.getFullYear(); V.m = d.getMonth(); render(); };
+$('#prev').onclick = () => shift(-1);
+$('#next').onclick = () => shift(1);
 $('#fab').onclick = () => openEntry(null);
 $('#main').onclick = e => {
   const tx = e.target.closest('.tx'); if (tx) return openEntry(D.tx.find(t => t.id === tx.dataset.id));
-  const ch = e.target.closest('.chip'); if (ch) { V.filt = ch.dataset.f; return render(); }
+  const ch = e.target.closest('[data-f]'); if (ch) { V.filt = ch.dataset.f; return render(); }
   const sg = e.target.closest('#gseg button'); if (sg) { V.gtype = sg.dataset.t; return render(); }
-  const ym = e.target.closest('[data-ym]'); if (ym) { const [a, b] = ym.dataset.ym.split('-').map(Number); V.y = a; V.m = b; return render(); }
+  const gp = e.target.closest('[data-gp]'); if (gp) { V.gper = gp.dataset.gp; return render(); }
+  const cm = e.target.closest('[data-cmp]'); if (cm) { V.cmp = cm.dataset.cmp; return render(); }
+  const ym = e.target.closest('[data-ym]'); if (ym) { const [a, b] = ym.dataset.ym.split('-').map(Number); V.y = a; V.m = b; V.gper = 'mes'; return render(); }
 };
 
 // Texto compartido desde otra app (aviso del banco, SMS…): importe y comercio
