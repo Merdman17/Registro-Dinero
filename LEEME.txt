@@ -1,0 +1,17 @@
+CUENTAS: cómo ponerla en el móvil
+
+1. En GitHub, crea un repositorio nuevo y público (por ejemplo "Cuentas").
+2. Pulsa "uploading an existing file" y arrastra TODO lo que hay en esta carpeta,
+   incluida la carpeta "vendor" con sus 2 archivos (tiene que quedar como vendor/sql-wasm.js
+   y vendor/sql-wasm.wasm). Este LEEME es opcional.
+3. Commit changes.
+4. Settings → Pages → Deploy from a branch → main → / (root) → Save.
+5. A los 1-2 minutos, abre en el móvil: https://TU-USUARIO.github.io/Cuentas/
+6. Menú de Chrome → Instalar aplicación (o "Añadir a pantalla de inicio").
+7. Abre la app instalada → "App anterior" y elige el archivo Respaldar_datos
+   (la copia de seguridad de tu app de registro contable). Se cargan todos tus movimientos.
+
+En GitHub solo está la app vacía: tus datos nunca se suben, se quedan en el móvil.
+
+Para actualizarla: sube los archivos nuevos y cambia en sw.js la línea
+const CACHE = 'cuentas-v1';  →  'cuentas-v2', 'cuentas-v3'...
