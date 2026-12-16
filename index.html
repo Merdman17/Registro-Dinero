@@ -96,6 +96,24 @@ dialog::backdrop{background:rgba(20,10,5,.45)}
 .amtin{display:flex;align-items:baseline;justify-content:center;gap:6px;margin:14px 0 6px}
 .amtin input{width:100%;max-width:260px;border:0;background:none;font-size:44px;font-weight:800;text-align:right;outline:none;padding:0}
 .amtin span{font-size:30px;font-weight:700;color:var(--soft)}
+.amtin .calcb{border:0;background:var(--card2);color:var(--ink);width:44px;height:44px;border-radius:14px;display:grid;place-items:center;align-self:center;margin-left:6px;flex:none}
+.amtin .calcb svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+dialog#calc{border:0;padding:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;background:var(--bg);color:var(--ink)}
+.calc{display:flex;flex-direction:column;height:100%;max-width:640px;margin:0 auto}
+.calc .top{display:flex;justify-content:space-between;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 16px 0}
+.calc .top b{font-size:16px;color:var(--soft)}
+.calc .top button{border:0;background:none;color:var(--ink);font-size:30px;width:44px;height:44px;line-height:1}
+.calc .scr{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;padding:12px 24px 18px;min-height:0;overflow:hidden}
+.calc .ex{font-size:48px;font-weight:600;text-align:right;overflow-wrap:anywhere;line-height:1.1;font-variant-numeric:tabular-nums}
+.calc .ex.long{font-size:32px}
+.calc .rs{font-size:24px;color:var(--soft);min-height:32px;margin-top:6px;font-variant-numeric:tabular-nums}
+.calc .cerr{color:var(--accent);font-size:14px;min-height:18px;padding:0 24px 6px;text-align:right}
+.calc .pad{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.calc .pad button{border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--card);color:var(--ink);font-size:28px;height:min(14vh,92px);min-height:64px}
+.calc .pad button:nth-child(4n){border-right:0}
+.calc .pad button.op{background:var(--card2)}
+.calc .pad button.fin{background:var(--accent);color:var(--onaccent);font-size:17px;font-weight:700;letter-spacing:.3px}
+.calc .pad button:active{filter:brightness(.93)}
 .inp{width:100%;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:12px 14px;margin:6px 0}
 .cats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
 .cat{border:2px solid transparent;background:var(--card);border-radius:14px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;min-width:0;box-shadow:var(--shadow)}
@@ -155,7 +173,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
   <form class="sheet" id="ef" autocomplete="off">
     <div class="grab"></div>
     <div class="seg" id="etype"><button type="button" data-t="gasto" class="g">Gasto</button><button type="button" data-t="ingreso" class="i">Ingreso</button></div>
-    <div class="amtin"><input id="eamt" inputmode="decimal" placeholder="0" aria-label="Importe"><span>€</span></div>
+    <div class="amtin"><input id="eamt" inputmode="decimal" placeholder="0" aria-label="Importe"><span>€</span><button type="button" class="calcb" id="ecalcb" aria-label="Calculadora"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7.5h7M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/></svg></button></div>
     <input id="enote" class="inp" list="notes" placeholder="Concepto (opcional)" maxlength="80">
     <datalist id="notes"></datalist>
     <div class="cats" id="ecats"></div>
@@ -170,6 +188,20 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
       <button class="btn" id="esave" style="flex:2">Guardar</button>
     </div>
   </form>
+</dialog>
+<dialog id="calc">
+  <div class="calc">
+    <div class="top"><b>Calculadora</b><button type="button" id="cclose" aria-label="Cerrar">×</button></div>
+    <div class="scr"><div class="ex" id="cex">0</div><div class="rs" id="crs"></div></div>
+    <div class="cerr" id="cerr" aria-live="polite"></div>
+    <div class="pad" id="cpad">
+      <button type="button" data-k="AC">AC</button><button type="button" class="op" data-k="/">÷</button><button type="button" class="op" data-k="*">×</button><button type="button" class="op" data-k="BS" aria-label="Borrar">⌫</button>
+      <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button><button type="button" class="op" data-k="-">−</button>
+      <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button><button type="button" class="op" data-k="+">+</button>
+      <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button><button type="button" class="op" data-k="=">=</button>
+      <button type="button" data-k="00">00</button><button type="button" data-k="0">0</button><button type="button" data-k=",">,</button><button type="button" class="fin" data-k="FIN">FINALIZAR</button>
+    </div>
+  </div>
 </dialog>
 <input type="file" id="fjson" accept=".json,application/json" hidden>
 <input type="file" id="fmm" hidden>
@@ -485,7 +517,7 @@ function rAjustes() {
     <button class="btn ghost full" id="smm" style="margin-top:8px">Importar de la app anterior</button>
     <p class="hint">Los datos solo están en este móvil. Guarda una copia de vez en cuando: si borras los datos del navegador o desinstalas la app, se pierden. ${D.tx.length} movimientos.</p>
     <button class="btn danger full" id="swipe" style="margin-top:12px">Borrar todos los datos</button></section>
-  <p class="hint" style="text-align:center">Cuentas · versión 1.6 · sin anuncios ni conexión</p>`;
+  <p class="hint" style="text-align:center">Cuentas · versión 1.7 · sin anuncios ni conexión</p>`;
 }
 
 function bindAjustes() {
@@ -591,6 +623,65 @@ $('#ef').onsubmit = async e => {
 };
 $('#edel').onclick = async () => { const before = JSON.stringify(D); D.tx = D.tx.filter(t => t.id !== E.id); $('#entry').close(); await save(); render(); toast('Movimiento eliminado', false, before); };
 
+// ---------- calculadora ----------
+let CX = '';
+const OPS = '+-*/';
+function calcEval(ex) {
+  const t = ex.match(/\d+\.?\d*|\.\d+|[-+*/]/g) || [];
+  while (t.length && OPS.includes(t[t.length - 1])) t.pop();
+  if (!t.length) return NaN;
+  let i = 0, neg = false;
+  if (t[0] === '-') { neg = true; i = 1; }
+  const terms = []; let cur = parseFloat(t[i++]) * (neg ? -1 : 1), sign = 1;
+  if (isNaN(cur)) return NaN;
+  for (; i < t.length; i += 2) {
+    const op = t[i], v = parseFloat(t[i + 1]);
+    if (isNaN(v)) return NaN;
+    if (op === '*') cur *= v;
+    else if (op === '/') { if (v === 0) return NaN; cur /= v; }
+    else { terms.push(sign * cur); sign = op === '-' ? -1 : 1; cur = v; }
+  }
+  terms.push(sign * cur);
+  return Math.round(terms.reduce((a, b) => a + b, 0) * 100) / 100;
+}
+const cFmt = x => String(x).replace(/\./g, ',').replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−');
+const cNum = n => String(n).replace('.', ',');
+function calcPaint() {
+  const ex = $('#cex'); ex.textContent = CX ? cFmt(CX) : '0'; ex.classList.toggle('long', CX.length > 11);
+  const hasOp = /\d[-+*/]\d/.test(CX); const r = hasOp ? calcEval(CX) : NaN;
+  $('#crs').textContent = hasOp && !isNaN(r) ? '= ' + cNum(r) : '';
+}
+function calcKey(k) {
+  $('#cerr').textContent = '';
+  const last = CX.slice(-1), cur = (CX.match(/[\d.]*$/) || [''])[0];
+  if (k === 'AC') CX = '';
+  else if (k === 'BS') CX = CX.slice(0, -1);
+  else if (/^\d$/.test(k)) { if (cur === '0') CX = CX.slice(0, -1) + k; else if (CX.length < 40) CX += k; }
+  else if (k === '00') { if (cur === '' ) CX += '0'; else if (cur !== '0' && CX.length < 39) CX += '00'; }
+  else if (k === ',') { if (!cur.includes('.') && CX.length < 40) CX += cur === '' ? '0.' : '.'; }
+  else if (OPS.includes(k)) {
+    if (!CX) { if (k === '-') CX = '-'; }
+    else if (CX === '-') { /* nada */ }
+    else if (OPS.includes(last)) CX = CX.slice(0, -1) + k;
+    else CX += k;
+  }
+  else if (k === '=') { const r = calcEval(CX); if (isNaN(r)) { if (CX) $('#cerr').textContent = 'No se puede calcular'; } else CX = String(r); }
+  else if (k === 'FIN') {
+    const r = CX ? calcEval(CX) : NaN;
+    if (isNaN(r)) { $('#cerr').textContent = CX ? 'No se puede calcular' : 'Escribe una cantidad'; }
+    else if (r <= 0) { $('#cerr').textContent = 'El importe debe ser mayor que 0'; }
+    else { $('#eamt').value = cNum(r); $('#eerr').textContent = ''; $('#calc').close(); return; }
+  }
+  calcPaint();
+}
+function openCalc() {
+  const v = parseAmt($('#eamt').value);
+  CX = v > 0 ? String(v) : '';
+  $('#cerr').textContent = ''; calcPaint(); $('#calc').showModal();
+}
+$('#ecalcb').onclick = openCalc;
+$('#cpad').onclick = e => { const b = e.target.closest('button'); if (b) calcKey(b.dataset.k); };
+$('#cclose').onclick = () => $('#calc').close();
 // ---------- avisos con deshacer ----------
 let TT = null;
 function toast(msg, sticky, before) {
