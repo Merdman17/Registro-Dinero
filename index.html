@@ -50,6 +50,16 @@ main{padding:0 16px 16px;max-width:640px;margin:0 auto}
 .bar>b.over{background:var(--accent)}.bar>b.near{background:var(--warn)}
 .crow{display:grid;grid-template-columns:36px 1fr auto;gap:4px 10px;align-items:center;padding:8px 0}
 .crow+.crow{border-top:1px solid var(--line)}
+.grp{padding:4px 0}.grp+.grp{border-top:1px solid var(--line);margin-top:4px;padding-top:8px}
+.grp>.crow .n{font-weight:800}
+.grp .sub{padding-left:22px}
+.grp .sub .crow{padding:5px 0;border-top:0}
+.grp .sub .crow .emo{width:28px;height:28px;font-size:15px;border-radius:9px}
+.grp .sub .crow .n,.grp .sub .crow .a{font-size:14px;color:var(--soft)}
+.grp .sub .crow{grid-template-columns:28px 1fr auto}
+.edrow select{grid-column:2/-1;grid-row:2;margin-top:-2px;border:1px solid var(--line);border-radius:10px;padding:7px 6px;background:var(--bg);color:var(--ink);font-size:14px;width:100%}
+.edrow:has(select){border-bottom:1px solid var(--line);padding-bottom:10px}
+.edrow.gr{grid-template-columns:52px 1fr auto}
 .emo{width:36px;height:36px;border-radius:12px;background:var(--card2);display:grid;place-items:center;font-size:19px;grid-row:span 2}
 .crow .n{font-weight:600;font-size:15px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .crow .a{font-size:14px;color:var(--soft);text-align:right;white-space:nowrap}
@@ -277,11 +287,21 @@ const counts = t => INV() || !isAp(t);
 const apNet = l => r2(l.reduce((q, x) => q + (isAp(x) ? (x.type === 'ingreso' ? x.amount : -x.amount) : 0), 0)); // ganancias − pérdidas
 const inMonth = (y, m, all) => { const k = mkey(y, m); return D.tx.filter(t => t.date.startsWith(k) && (all || !isAp(t))); };
 function migrate() {
+  if (migrateGroups()) save();
   const s = D.settings; if (s.mig >= 2) return;
   const AP = /bolsa|inmobil|inversi|crowd|loter|premio|acciones|etf|cripto/i;
   for (const c of D.cats) if (c.aparte === undefined && AP.test(c.name)) c.aparte = true;
   if (D.cats.some(c => c.aparte && c.type === 'ingreso') && !D.cats.some(c => c.aparte && c.type === 'gasto')) D.cats.push({ id: 'c' + uid(), type: 'gasto', emoji: '📉', name: 'Bolsa (pérdidas)', aparte: true });
   s.mig = 2; save();
+}
+const DEFAULT_GROUPS = [['gfijos', '📌', 'Fijos', /coche|gasolina|suscrip|fijo|seguro|garaje/i], ['gcomida', '🍽️', 'Comida', /comida|restaur|s[uú]per|diario|bar/i], ['gocio', '🎉', 'Ocio y viajes', /ocio|viaje|transporte|entreten|cultura/i], ['gsalud', '🧘🏼', 'Salud', /salud|gimnas|deporte/i], ['gvicio', '💨', 'Vaper y lotería', /vaper|tabaco|apuesta|loter/i], ['gpers', '🛍️', 'Compras y regalos', /compra|regalo|ropa|casa/i], ['gform', '📙', 'Formación', /educa|form|curso|opos/i]];
+const OTROS_G = { id: '', emoji: '➕', name: 'Otros' };
+const groupOf = c => (c && D.groups?.find(g => g.id === c.g)) || OTROS_G;
+function migrateGroups() {
+  if (Array.isArray(D.groups)) return false;
+  D.groups = DEFAULT_GROUPS.map(([id, emoji, name]) => ({ id, emoji, name }));
+  for (const c of D.cats) if (c.type === 'gasto' && !c.aparte && !c.g) { const g = DEFAULT_GROUPS.find(x => x[3].test(c.name)); if (g) c.g = g[0]; }
+  return true;
 }
 function stats(y, m, all) {
   const t = today(); let gas = 0, pend = 0, ing = 0;
@@ -475,16 +495,24 @@ function rGraf() {
   if (P === 'anual') { const nn = new Date(), nc = V.y === nn.getFullYear() ? nn.getMonth() : V.y < nn.getFullYear() ? 12 : 0; if (nc > 0) { let s = 0; for (let i = 0; i < nc; i++) { const it = monthItem(V.y, i, false); s += it.sv; } h += `<p class="hint num" style="margin:-2px 4px 4px">Ahorro medio al mes: <b>${eur0(s / nc)}</b> (${nc} ${nc === 1 ? 'mes cerrado' : 'meses cerrados'}${INV() ? '' : ', sin inversión'}).</p>`; } }
   if (P === 'anual') h += yearCompare(V.y);
   // reparto por categoría
-  const bc = byCat(list, V.gtype), ent = Object.entries(bc).sort((a, b) => b[1] - a[1]), tot = ent.reduce((a, [, v]) => a + v, 0);
+  const bc = byCat(list, V.gtype), tot = Object.values(bc).reduce((a, v) => a + v, 0);
+  const BYG = V.gtype === 'gasto' && V.gview !== 'cat';
+  let ent = Object.entries(bc).sort((a, b) => b[1] - a[1]); const subs = {};
+  if (BYG) { const o = {}; for (const [id, v] of ent) { const g = groupOf(catOf(id)).id; o[g] = (o[g] || 0) + v; (subs[g] = subs[g] || []).push([id, v]); } ent = Object.entries(o).sort((a, b) => b[1] - a[1]); }
+  const LBL = id => BYG ? (g => g.emoji + ' ' + g.name)(id ? (D.groups.find(x => x.id === id) || OTROS_G) : OTROS_G) : catOf(id).emoji + ' ' + catOf(id).name;
+  const EMO = id => BYG ? (id ? (D.groups.find(x => x.id === id) || OTROS_G) : OTROS_G).emoji : catOf(id).emoji;
+  const NAM = id => BYG ? (id ? (D.groups.find(x => x.id === id) || OTROS_G) : OTROS_G).name : catOf(id).name;
   const nMonths = P === 'anual' ? (cut ? new Date().getMonth() + 1 : 12) : 0;
   h += `<div class="seg" id="gseg" style="margin-top:12px"><button data-t="gasto" class="g ${V.gtype === 'gasto' ? 'on' : ''}">Gastos</button><button data-t="ingreso" class="i ${V.gtype === 'ingreso' ? 'on' : ''}">Ingresos</button></div>`;
+  if (V.gtype === 'gasto') h += `<div class="chips" style="margin:8px 0 -4px">${[['grp', 'Por grupo'], ['cat', 'Por categoría']].map(([k, l]) => `<button class="chip ${(V.gview === 'cat') === (k === 'cat') ? 'on' : ''}" data-gv="${k}">${l}</button>`).join('')}</div>`;
   if (!tot) h += `<div class="card"><div class="empty">Sin ${V.gtype === 'gasto' ? 'gastos' : 'ingresos'} en este período.</div></div>`;
   else {
     const RR = 52, C = 2 * Math.PI * RR; let off = 0;
     const segs = ent.map(([id, v], i) => { const len = v / tot * C, s = `<circle r="${RR}" cx="70" cy="70" fill="none" stroke="${COLORS[i % COLORS.length]}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 1.5)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"/>`; off += len; return s; }).join('');
-    h += `<section class="card"><h2>${V.gtype === 'gasto' ? 'Gastos' : 'Ingresos'} por categoría${nMonths ? ' <small>media al mes</small>' : ''}</h2><div class="donut"><svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Reparto por categoría">${segs}<text x="70" y="66" text-anchor="middle" style="font-size:11px">Total</text><text x="70" y="84" text-anchor="middle" style="font-size:16px;font-weight:800;fill:var(--ink)">${eur0(tot)}</text></svg>
-      <div class="leg num">${ent.slice(0, 7).map(([id, v], i) => `<div><i style="background:${COLORS[i % COLORS.length]}"></i><span>${esc(catOf(id).emoji + ' ' + catOf(id).name)}</span><b>${Math.round(v / tot * 100)}%</b></div>`).join('')}${ent.length > 7 ? `<div style="color:var(--soft)">y ${ent.length - 7} más</div>` : ''}</div></div>
-      <div style="margin-top:10px">${ent.map(([id, v], i) => `<div class="crow"><div class="emo">${esc(catOf(id).emoji)}</div><div class="n">${esc(catOf(id).name)}</div><div class="a num">${eur(v)}${nMonths ? `<br><small>${eur0(v / nMonths)}/mes</small>` : ''}</div><div class="bar"><b style="width:${v / ent[0][1] * 100}%;background:${COLORS[i % COLORS.length]}"></b></div></div>`).join('')}</div></section>`;
+    h += `<section class="card"><h2>${V.gtype === 'gasto' ? 'Gastos' : 'Ingresos'} por ${BYG ? 'grupo' : 'categoría'}${nMonths ? ' <small>media al mes</small>' : ''}</h2><div class="donut"><svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Reparto por categoría">${segs}<text x="70" y="66" text-anchor="middle" style="font-size:11px">Total</text><text x="70" y="84" text-anchor="middle" style="font-size:16px;font-weight:800;fill:var(--ink)">${eur0(tot)}</text></svg>
+      <div class="leg num">${ent.slice(0, 7).map(([id, v], i) => `<div><i style="background:${COLORS[i % COLORS.length]}"></i><span>${esc(LBL(id))}</span><b>${Math.round(v / tot * 100)}%</b></div>`).join('')}${ent.length > 7 ? `<div style="color:var(--soft)">y ${ent.length - 7} más</div>` : ''}</div></div>
+      <div style="margin-top:10px">${ent.map(([id, v], i) => { const row = `<div class="crow"><div class="emo">${esc(EMO(id))}</div><div class="n">${esc(NAM(id))}${BYG ? ` <small style="font-weight:400;color:var(--soft)">${Math.round(v / tot * 100)}%</small>` : ''}</div><div class="a num">${eur(v)}${nMonths ? `<br><small>${eur0(v / nMonths)}/mes</small>` : ''}</div><div class="bar"><b style="width:${v / ent[0][1] * 100}%;background:${COLORS[i % COLORS.length]}"></b></div></div>`;
+        return BYG ? `<div class="grp">${row}<div class="sub">${subs[id].map(([cid, cv]) => `<div class="crow"><div class="emo">${esc(catOf(cid).emoji)}</div><div class="n">${esc(catOf(cid).name)}</div><div class="a num">${eur(cv)}${nMonths ? ` · ${eur0(cv / nMonths)}/mes` : ''}</div></div>`).join('')}</div></div>` : row; }).join('')}</div></section>`;
   }
   // evolución
   if (P === 'mes') { const ms = []; for (let i = 11; i >= 0; i--) { const d = new Date(V.y, V.m - i, 1); ms.push(monthItem(d.getFullYear(), d.getMonth(), i === 0)); }
@@ -500,12 +528,16 @@ function rGraf() {
 
 function rAjustes() {
   const gc = D.cats.filter(c => c.type === 'gasto'), ic = D.cats.filter(c => c.type === 'ingreso');
-  const catRows = list => list.map(c => `<div class="edrow" data-cid="${c.id}"><input class="e" value="${esc(c.emoji)}" maxlength="8" aria-label="Emoji"><input class="nm" value="${esc(c.name)}" maxlength="40" aria-label="Nombre"><label class="ap"><input type="checkbox" class="apch" ${c.aparte ? 'checked' : ''} aria-label="Aparte: ${esc(c.name)}">Aparte</label><button class="x del-cat" aria-label="Eliminar ${esc(c.name)}">✕</button></div>`).join('');
+  const gsel = c => c.type !== 'gasto' || c.aparte ? '' : `<select class="gsel" aria-label="Grupo de ${esc(c.name)}"><option value="">Otros</option>${(D.groups || []).map(g => `<option value="${g.id}" ${c.g === g.id ? 'selected' : ''}>${esc(g.emoji + ' ' + g.name)}</option>`).join('')}</select>`;
+  const catRows = list => list.map(c => `<div class="edrow" data-cid="${c.id}"><input class="e" value="${esc(c.emoji)}" maxlength="8" aria-label="Emoji"><input class="nm" value="${esc(c.name)}" maxlength="40" aria-label="Nombre">${gsel(c)}<label class="ap"><input type="checkbox" class="apch" ${c.aparte ? 'checked' : ''} aria-label="Aparte: ${esc(c.name)}">Aparte</label><button class="x del-cat" aria-label="Eliminar ${esc(c.name)}">✕</button></div>`).join('');
   return `<section class="card"><h2>Límite de gasto al mes</h2><div class="field"><span>Límite mensual</span><input type="number" id="slimit" min="0" step="10" value="${D.settings.limit}" inputmode="decimal"></div>
     <p class="hint">Es lo que la pantalla de inicio reparte entre los días del mes. Incluye los fijos.</p></section>
   <section class="card"><h2>Presupuestos por categoría</h2>${gc.filter(c => !c.aparte).map(c => `<div class="field"><span>${esc(c.emoji)} ${esc(c.name)}</span><input type="number" class="sbud" data-cid="${c.id}" min="0" step="5" placeholder="—" value="${c.budget || ''}" inputmode="decimal"></div>`).join('')}<p class="hint">Deja vacío para no poner presupuesto.</p></section>
   <section class="card"><h2>Fijos de cada mes</h2>${D.rec.length ? D.rec.map(r => `<div class="crow" style="grid-template-columns:36px 1fr auto auto"><div class="emo">${esc(catOf(r.cat).emoji)}</div><div class="n">${esc(r.note || catOf(r.cat).name)}<div class="hint" style="margin:0;white-space:normal">Día ${r.day === 31 ? 'último' : r.day} · próximo ${DIA.format(pISO(r.next))}</div></div><div class="a num ${r.type === 'ingreso' ? 'pos' : ''}">${eur(r.amount)}</div><button class="x del-rec" data-rid="${r.id}" aria-label="Quitar fijo">✕</button></div>`).join('') : '<p class="hint">No hay fijos.</p>'}
     <p class="hint">Para añadir uno, marca «Repetir cada mes» al apuntar un movimiento. Se apuntan solos al empezar cada mes.</p></section>
+  <section class="card"><h2>Grupos de gasto</h2><p class="hint" style="margin-top:0">Cada categoría de gasto va dentro de un grupo. En Gráficos puedes verlo por grupo o por categoría. El grupo de cada categoría se elige en «Categorías».</p>
+    ${(D.groups || []).map(g => `<div class="edrow gr" data-gid="${g.id}"><input class="e ge" value="${esc(g.emoji)}" maxlength="8" aria-label="Emoji del grupo"><input class="nm gn" value="${esc(g.name)}" maxlength="30" aria-label="Nombre del grupo"><button class="x del-grp" aria-label="Eliminar grupo ${esc(g.name)}">✕</button></div><div class="hint" style="margin:-2px 0 6px 60px">${esc(gc.filter(c => c.g === g.id && !c.aparte).map(c => c.name).join(', ') || 'Sin categorías')}</div>`).join('')}
+    <button class="btn ghost full" id="add-grp" style="margin-top:8px">+ Grupo</button></section>
   <section class="card"><h2>Categorías</h2><details><summary>Gastos (${gc.length})</summary>${catRows(gc)}<button class="btn ghost full add-cat" data-t="gasto" style="margin-top:8px">+ Categoría de gasto</button></details>
     <details><summary>Ingresos (${ic.length})</summary>${catRows(ic)}<button class="btn ghost full add-cat" data-t="ingreso" style="margin-top:8px">+ Categoría de ingreso</button></details>
     <p class="hint">«Aparte» es para la bolsa, las inversiones y lo extraordinario (lotería…): no cuenta como ahorro ni en el límite del mes, y se ve como diferencial de patrimonio en Gráficos. Salario, cuenta remunerada y reembolsos cuentan como ahorro.</p></section>
@@ -517,7 +549,7 @@ function rAjustes() {
     <button class="btn ghost full" id="smm" style="margin-top:8px">Importar de la app anterior</button>
     <p class="hint">Los datos solo están en este móvil. Guarda una copia de vez en cuando: si borras los datos del navegador o desinstalas la app, se pierden. ${D.tx.length} movimientos.</p>
     <button class="btn danger full" id="swipe" style="margin-top:12px">Borrar todos los datos</button></section>
-  <p class="hint" style="text-align:center">Cuentas · versión 1.7 · sin anuncios ni conexión</p>`;
+  <p class="hint" style="text-align:center">Cuentas · versión 1.8 · sin anuncios ni conexión</p>`;
 }
 
 function bindAjustes() {
@@ -525,6 +557,10 @@ function bindAjustes() {
   $$('.sbud').forEach(i => i.onchange = () => { const c = catOf(i.dataset.cid), v = r2(+i.value || 0); if (v > 0) c.budget = v; else delete c.budget; save(); });
   $$('.del-rec').forEach(b => b.onclick = () => { if (!confirm('¿Quitar este fijo? Los movimientos ya apuntados se quedan.')) return; D.rec = D.rec.filter(r => r.id !== b.dataset.rid); save(); render(); });
   $$('.edrow').forEach(row => { const c = catOf(row.dataset.cid); $('.e', row).onchange = e => { c.emoji = e.target.value.trim() || '🏷️'; save(); }; $('.nm', row).onchange = e => { c.name = e.target.value.trim() || c.name; save(); }; });
+  $$('.gsel').forEach(i => i.onchange = () => { const c = catOf(i.closest('.edrow').dataset.cid); if (i.value) c.g = i.value; else delete c.g; save(); render(); });
+  $$('.edrow.gr').forEach(row => { const g = D.groups.find(x => x.id === row.dataset.gid); $('.ge', row).onchange = e => { g.emoji = e.target.value.trim() || '🏷️'; save(); }; $('.gn', row).onchange = e => { g.name = e.target.value.trim() || g.name; save(); render(); }; });
+  $$('.del-grp').forEach(b => b.onclick = () => { const id = b.closest('.edrow').dataset.gid, g = D.groups.find(x => x.id === id), n = D.cats.filter(c => c.g === id).length; if (!confirm(`¿Eliminar el grupo «${g.name}»?` + (n ? ` Sus ${n} categorías pasan a «Otros».` : ''))) return; D.cats.forEach(c => { if (c.g === id) delete c.g; }); D.groups = D.groups.filter(x => x.id !== id); save(); render(); });
+  $('#add-grp').onclick = () => { const name = prompt('Nombre del grupo'); if (!name || !name.trim()) return; const emoji = prompt('Emoji (opcional)', '🏷️') || '🏷️'; D.groups.push({ id: 'g' + uid(), emoji: emoji.trim(), name: name.trim() }); save(); render(); };
   $$('.apch').forEach(i => i.onchange = () => { const c = catOf(i.closest('.edrow').dataset.cid); if (i.checked) c.aparte = true; else delete c.aparte; save(); });
   $$('.del-cat').forEach(b => b.onclick = () => {
     const id = b.closest('.edrow').dataset.cid, c = catOf(id), used = D.tx.filter(t => t.cat === id).length;
@@ -591,6 +627,8 @@ function paintEntry() {
   const list = D.cats.filter(c => c.type === E.type);
   if (!list.some(c => c.id === E.cat)) E.cat = null;
   $('#eap').hidden = !(E.cat && catOf(E.cat).aparte);
+  const go = c => { const i = (D.groups || []).findIndex(g => g.id === c.g); return i < 0 ? 99 : i; };
+  if (E.type === 'gasto') list.sort((a, b) => go(a) - go(b));
   $('#ecats').innerHTML = list.map(c => `<button type="button" class="cat ${c.id === E.cat ? 'on' : ''}" data-cid="${c.id}"><b>${esc(c.emoji)}</b><span>${esc(c.name)}</span></button>`).join('');
 }
 function guessCat() {
@@ -699,6 +737,7 @@ $('#fab').onclick = () => openEntry(null);
 $('#main').onclick = e => {
   const tx = e.target.closest('.tx'); if (tx) return openEntry(D.tx.find(t => t.id === tx.dataset.id));
   const ch = e.target.closest('[data-f]'); if (ch) { V.filt = ch.dataset.f; return render(); }
+  const gv = e.target.closest('[data-gv]'); if (gv) { V.gview = gv.dataset.gv; return render(); }
   const sg = e.target.closest('#gseg button'); if (sg) { V.gtype = sg.dataset.t; return render(); }
   const gp = e.target.closest('[data-gp]'); if (gp) { V.gper = gp.dataset.gp; return render(); }
   const iv = e.target.closest('[data-inv]'); if (iv) { D.settings.incInv = !INV(); save(); return render(); }
