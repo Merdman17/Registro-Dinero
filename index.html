@@ -383,12 +383,12 @@ function barsChart(ms, title, hint) {
     <div class="legend num" style="margin-top:6px"><span><i style="background:var(--good)"></i>Ingresos</span><span><i style="background:var(--accent)"></i>Gastos</span>${ms[0].lim ? `<span style="margin-left:auto">Límite ${eur0(D.settings.limit)}</span>` : ''}</div>`;
 }
 const mShort = (y, m) => MESC.format(new Date(y, m, 1)).replace('.', '').slice(0, 3);
-function monthItem(y, m, on) { const s = stats(y, m, INV()); return { y, m, g: s.gas + s.pend, i: s.ing, on, lim: true, ym: y + '-' + m, lbl: mShort(y, m) }; }
+function monthItem(y, m, on) { const s = stats(y, m); return { y, m, g: s.gas + s.pend, i: s.ing, on, lim: true, ym: y + '-' + m, lbl: mShort(y, m) }; }
 
 // Acumulado del año (ahorro, gastos o ingresos) frente al año anterior, con previsión
 function cum(Y, kind, upto) {
   const c = Array(13).fill(0), pre = Y + '-';
-  for (const x of D.tx) if (x.date.startsWith(pre) && x.date <= upto && counts(x)) c[+x.date.slice(5, 7)] += kind === 'ahorro' ? (x.type === 'ingreso' ? x.amount : -x.amount) : (x.type === kind ? x.amount : 0);
+  for (const x of D.tx) if (x.date.startsWith(pre) && x.date <= upto && (kind === 'ahorro' ? counts(x) : !isAp(x))) c[+x.date.slice(5, 7)] += kind === 'ahorro' ? (x.type === 'ingreso' ? x.amount : -x.amount) : (x.type === kind ? x.amount : 0);
   for (let i = 1; i <= 12; i++) c[i] += c[i - 1];
   return c.map(r2);
 }
@@ -431,15 +431,15 @@ function yearCompare(Y) {
 
 function rGraf() {
   const P = V.gper, R = gRange(), t = today(), cut = R.b > t && R.a <= t, b = cut ? t : R.b;
-  const all = D.tx.filter(x => x.date >= R.a && x.date <= b), list = all.filter(counts), ing = sumT(list, 'ingreso'), gas = sumT(list, 'gasto'), aho = r2(ing - gas);
+  const all = D.tx.filter(x => x.date >= R.a && x.date <= b), list = all.filter(x => !isAp(x)), ing = sumT(list, 'ingreso'), gas = sumT(list, 'gasto'), invN = INV() ? r2(all.filter(isAp).reduce((q, x) => q + (x.type === 'ingreso' ? x.amount : -x.amount), 0)) : 0, aho = r2(ing - gas + invN);
   let h = `<div class="chips" style="margin-top:6px">${[['semana', 'Semana'], ['mes', 'Mes'], ['anual', 'Año'], ['periodo', 'Período']].map(([k, l]) => `<button class="chip ${P === k ? 'on' : ''}" data-gp="${k}">${l}</button>`).join('')}</div>`;
   h += `<div class="chips"><button class="chip ${INV() ? 'on' : ''}" data-inv="1">${INV() ? '✓ ' : ''}Incluir inversiones</button></div>`;
   if (P === 'periodo') h += `<div class="row" style="margin-top:4px"><label style="flex:1;font-size:13px;color:var(--soft)">Desde<input id="gfrom" class="inp" type="date" value="${R.a}"></label><label style="flex:1;font-size:13px;color:var(--soft)">Hasta<input id="gto" class="inp" type="date" value="${R.b}"></label></div>`;
-  h += `<div class="tiles num"><div class="tile"><div class="k">Ingresos</div><div class="v pos">${eur0(ing)}</div></div><div class="tile"><div class="k">Gastos</div><div class="v">${eur0(gas)}</div></div><div class="tile"><div class="k">Ahorro${ing > 0 ? ' · ' + Math.round(aho / ing * 100) + '%' : ''}</div><div class="v ${aho >= 0 ? 'pos' : 'neg'}">${aho >= 0 ? '' : '−'}${eur0(Math.abs(aho))}</div></div></div>`;
+  h += `<div class="tiles num"><div class="tile"><div class="k">Ingresos</div><div class="v pos">${eur0(ing)}</div></div><div class="tile"><div class="k">Gastos</div><div class="v">${eur0(gas)}</div></div><div class="tile"><div class="k">${INV() ? 'Ahorro + inv.' : 'Ahorro' + (ing > 0 ? ' · ' + Math.round(aho / ing * 100) + '%' : '')}</div><div class="v ${aho >= 0 ? 'pos' : 'neg'}">${aho >= 0 ? '' : '−'}${eur0(Math.abs(aho))}</div></div></div>`;
   { const ap = all.filter(isAp), a1 = sumT(ap, 'ingreso'), a2 = sumT(ap, 'gasto'), net = r2(a1 - a2);
-    if (ap.length) h += `<div class="invbox num"><div><b>Inversión</b> · diferencial de patrimonio<small>ganancias ${eur0(a1)} · pérdidas ${eur0(a2)} · ${INV() ? 'incluida en las cifras' : 'no cuenta en el ahorro'}</small></div><b class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : '−'}${eur0(Math.abs(net))}</b></div>`; }
+    if (ap.length) h += `<div class="invbox num"><div><b>Inversión</b> · diferencial de patrimonio<small>ganancias ${eur0(a1)} · pérdidas ${eur0(a2)} · ${INV() ? 'sumada al ahorro' : 'no cuenta en el ahorro'}</small></div><b class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : '−'}${eur0(Math.abs(net))}</b></div>`; }
   if (cut) h += `<p class="hint" style="margin:-4px 4px 4px">Hasta hoy, ${dc(t)}. No cuenta lo que está por pagar.</p>`;
-  if (P === 'anual') { const nn = new Date(), nc = V.y === nn.getFullYear() ? nn.getMonth() : V.y < nn.getFullYear() ? 12 : 0; if (nc > 0) { let s = 0; for (let i = 0; i < nc; i++) { const it = monthItem(V.y, i, false); s += it.i - it.g; } h += `<p class="hint num" style="margin:-2px 4px 4px">Ahorro medio al mes: <b>${eur0(s / nc)}</b> (${nc} ${nc === 1 ? 'mes cerrado' : 'meses cerrados'}${INV() ? '' : ', sin inversión'}).</p>`; } }
+  if (P === 'anual') { const nn = new Date(), nc = V.y === nn.getFullYear() ? nn.getMonth() : V.y < nn.getFullYear() ? 12 : 0; if (nc > 0) { let s = 0; for (let i = 0; i < nc; i++) { const it = monthItem(V.y, i, false); s += it.i - it.g; } if (INV()) s += D.tx.filter(x => isAp(x) && x.date.startsWith(V.y + '-') && +x.date.slice(5, 7) <= nc).reduce((q, x) => q + (x.type === 'ingreso' ? x.amount : -x.amount), 0); h += `<p class="hint num" style="margin:-2px 4px 4px">Ahorro medio al mes: <b>${eur0(s / nc)}</b> (${nc} ${nc === 1 ? 'mes cerrado' : 'meses cerrados'}${INV() ? '' : ', sin inversión'}).</p>`; } }
   if (P === 'anual') h += yearCompare(V.y);
   // reparto por categoría
   const bc = byCat(list, V.gtype), ent = Object.entries(bc).sort((a, b) => b[1] - a[1]), tot = ent.reduce((a, [, v]) => a + v, 0);
@@ -460,7 +460,7 @@ function rGraf() {
     h += barsChart(ms, 'Últimos 12 meses', 'toca un mes para verlo') + (done.length ? `<p class="hint num">Media mensual: gastos ${eur0(avg)}, ingresos ${eur0(avgI)}, ahorro ${eur0(avgI - avg)}.</p>` : '') + '</section>'; }
   if (P === 'anual') h += barsChart(Array.from({ length: 12 }, (_, i) => monthItem(V.y, i, false)), 'Mes a mes en ' + V.y, 'toca un mes para verlo') + '</section>';
   if (P === 'periodo') { const ms = []; let d = pISO(R.a); d = new Date(d.getFullYear(), d.getMonth(), 1); const e = pISO(R.b); while (d <= e && ms.length < 36) { ms.push(monthItem(d.getFullYear(), d.getMonth(), false)); d = new Date(d.getFullYear(), d.getMonth() + 1, 1); } if (ms.length > 1) h += barsChart(ms, 'Mes a mes', 'meses completos') + '</section>'; }
-  if (P === 'semana') { const days = Array.from({ length: 7 }, (_, i) => addDays(R.a, i)).map(s => { const l = D.tx.filter(x => x.date === s && counts(x)); return { g: sumT(l, 'gasto'), i: sumT(l, 'ingreso'), on: s === t, lbl: new Intl.DateTimeFormat('es-ES', { weekday: 'narrow' }).format(pISO(s)) }; });
+  if (P === 'semana') { const days = Array.from({ length: 7 }, (_, i) => addDays(R.a, i)).map(s => { const l = D.tx.filter(x => x.date === s && !isAp(x)); return { g: sumT(l, 'gasto'), i: sumT(l, 'ingreso'), on: s === t, lbl: new Intl.DateTimeFormat('es-ES', { weekday: 'narrow' }).format(pISO(s)) }; });
     h += barsChart(days, 'Día a día') + '</section>'; }
   return h;
 }
@@ -484,7 +484,7 @@ function rAjustes() {
     <button class="btn ghost full" id="smm" style="margin-top:8px">Importar de la app anterior</button>
     <p class="hint">Los datos solo están en este móvil. Guarda una copia de vez en cuando: si borras los datos del navegador o desinstalas la app, se pierden. ${D.tx.length} movimientos.</p>
     <button class="btn danger full" id="swipe" style="margin-top:12px">Borrar todos los datos</button></section>
-  <p class="hint" style="text-align:center">Cuentas · versión 1.4 · sin anuncios ni conexión</p>`;
+  <p class="hint" style="text-align:center">Cuentas · versión 1.5 · sin anuncios ni conexión</p>`;
 }
 
 function bindAjustes() {
