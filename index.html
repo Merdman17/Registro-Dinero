@@ -50,6 +50,12 @@ main{padding:0 16px 16px;max-width:640px;margin:0 auto}
 .bar>b.over{background:var(--accent)}.bar>b.near{background:var(--warn)}
 .crow{display:grid;grid-template-columns:36px 1fr auto;gap:4px 10px;align-items:center;padding:8px 0}
 .crow+.crow{border-top:1px solid var(--line)}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
+.pf span{display:block;font-size:13px;color:var(--soft);margin-bottom:2px}
+.pf div{position:relative}.pf .inp{margin:0;padding-right:30px;font-size:17px;font-weight:700}
+.pf i{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--soft);font-weight:700}
+.prow{display:grid;grid-template-columns:1fr auto;gap:0 10px;padding:8px 0;align-items:baseline}.prow+.prow{border-top:1px solid var(--line)}
+.prow b{font-size:18px}.prow small{grid-column:2;text-align:right;color:var(--soft);font-size:12px}
 .grp{padding:4px 0}.grp+.grp{border-top:1px solid var(--line);margin-top:4px;padding-top:8px}
 .grp>.crow .n{font-weight:800}
 .grp .sub{padding-left:22px}
@@ -319,12 +325,14 @@ const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLow
 // ---------- pintado ----------
 function setTab(t) { V.tab = t; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
 function render() {
-  $('#mlabel').textContent = V.tab === 'graf' ? gRange().label : mLabel(V.y, V.m);
+  const MR = V.tab === 'movs' && mRange(), PR = V.tab === 'graf' && V.gper === 'proy';
+  $('#mlabel').textContent = PR ? 'Proyección' : V.tab === 'graf' ? gRange().label : MR ? MR.label : mLabel(V.y, V.m);
   $('#mnav').hidden = V.tab === 'ajustes';
-  $('#prev').style.visibility = $('#next').style.visibility = V.tab === 'graf' && V.gper === 'periodo' ? 'hidden' : '';
+  $('#prev').style.visibility = $('#next').style.visibility = (V.tab === 'graf' && (V.gper === 'periodo' || PR)) || MR ? 'hidden' : '';
   $('#title').textContent = { inicio: 'Cuentas', movs: 'Movimientos', graf: 'Gráficos', ajustes: 'Ajustes' }[V.tab];
   $('#main').innerHTML = { inicio: rInicio, movs: rMovs, graf: rGraf, ajustes: rAjustes }[V.tab]();
   if (V.tab === 'ajustes') bindAjustes();
+  if (V.tab === 'graf' && $('#pcap')) bindProy();
   if (V.tab === 'graf' && $('#gfrom')) { $('#gfrom').onchange = e => { V.gfrom = e.target.value; render(); }; $('#gto').onchange = e => { V.gto = e.target.value; render(); }; }
   if (V.tab === 'movs') { const s = $('#q'); s.value = V.q; s.oninput = () => { V.q = s.value; const p = s.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); }; }
 }
@@ -382,22 +390,39 @@ function paceChart(y, m, L, cur, past) {
     ${cur ? `<circle cx="${px(upto)}" cy="${py(acc[upto])}" r="5" fill="var(--accent)" stroke="var(--card)" stroke-width="2"/>` : ''}${ticks}</svg></section>`;
 }
 
+const MPER = [['mes', 'Mes'], ['3m', '3 meses'], ['6m', '6 meses'], ['anio', 'Este año'], ['2a', '2 años'], ['todo', 'Todo']];
+function mRange() {
+  const n = new Date(), back = k => iso(new Date(n.getFullYear(), n.getMonth() - k + 1, 1)), endM = iso(new Date(n.getFullYear(), n.getMonth() + 1, 0));
+  switch (V.mper) {
+    case '3m': return { a: back(3), b: endM, label: 'Últimos 3 meses' };
+    case '6m': return { a: back(6), b: endM, label: 'Últimos 6 meses' };
+    case 'anio': return { a: n.getFullYear() + '-01-01', b: n.getFullYear() + '-12-31', label: 'Año ' + n.getFullYear() };
+    case '2a': return { a: back(24), b: endM, label: 'Últimos 2 años' };
+    case 'todo': return { a: '0000', b: '9999', label: 'Todo' };
+  }
+  return null;
+}
+const DIAY = new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 function rMovs() {
-  const { y, m } = V, q = norm(V.q).trim(), t = today();
-  let list = inMonth(y, m, true);
+  const { y, m } = V, q = norm(V.q).trim(), t = today(), MR = mRange();
+  let list = MR ? D.tx.filter(x => x.date >= MR.a && x.date <= MR.b) : inMonth(y, m, true);
   if (V.filt !== 'todos') list = list.filter(x => x.type === V.filt);
   if (q) list = list.filter(x => norm(x.note + ' ' + catOf(x.cat).name).includes(q));
   list.sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0));
-  const s = stats(y, m), apl = list.filter(isAp), apn = r2(apl.reduce((a, x) => a + (x.type === 'ingreso' ? x.amount : -x.amount), 0));
+  let s = stats(y, m); const filtered = MR || q || V.filt !== 'todos';
+  if (filtered) { const o = list.filter(x => !isAp(x)), now = o.filter(x => x.date <= t); s = { ing: sumT(o, 'ingreso'), gas: sumT(now, 'gasto'), pend: sumT(o.filter(x => x.date > t), 'gasto') }; }
+  const apl = list.filter(isAp), apn = r2(apl.reduce((a, x) => a + (x.type === 'ingreso' ? x.amount : -x.amount), 0));
   let h = `<input id="q" class="search" type="search" placeholder="Buscar concepto o categoría" value="${esc(V.q)}">
+    <div class="chips">${MPER.map(([k, l]) => `<button class="chip ${(V.mper || 'mes') === k ? 'on' : ''}" data-mp="${k}">${l}</button>`).join('')}</div>
     <div class="chips">${[['todos', 'Todos'], ['gasto', 'Gastos'], ['ingreso', 'Ingresos']].map(([k, l]) => `<button class="chip ${V.filt === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
+    ${filtered ? `<p class="hint num" style="margin:0 4px 6px">${list.length} ${list.length === 1 ? 'movimiento' : 'movimientos'}${MR ? ' · ' + MR.label.toLowerCase() : ''}${q ? ' con «' + esc(V.q.trim()) + '»' : ''}</p>` : ''}
     <div class="tiles num"><div class="tile"><div class="k">Ingresos</div><div class="v pos">${eur0(s.ing)}</div></div><div class="tile"><div class="k">Gastos</div><div class="v">${eur0(s.gas + s.pend)}</div></div><div class="tile"><div class="k">Balance</div><div class="v ${s.ing - s.gas - s.pend >= 0 ? 'pos' : 'neg'}">${eur0(s.ing - s.gas - s.pend)}</div></div></div>`;
   if (apl.length) h += `<p class="hint num" style="margin:-4px 4px 8px">Aparte (inversión): <b class="${apn >= 0 ? 'pos' : 'neg'}">${apn >= 0 ? '+' : '−'}${eur(Math.abs(apn))}</b>. No entra en las cifras de arriba.</p>`;
-  if (!list.length) return h + '<div class="empty">No hay movimientos este mes.</div>';
+  if (!list.length) return h + `<div class="empty">${q ? 'No aparece en ' + (MR ? MR.label.toLowerCase() : 'este mes') + '.' + (MR?.label === 'Todo' ? '' : ' Prueba con un periodo más largo.') : 'No hay movimientos ' + (MR ? 'en este periodo.' : 'este mes.')}</div>`;
   const days = {}; for (const x of list) (days[x.date] ||= []).push(x);
   for (const d of Object.keys(days)) {
     const own = days[d].filter(x => !isAp(x)), net = own.reduce((a, x) => a + (x.type === 'ingreso' ? x.amount : -x.amount), 0);
-    h += `<div class="day num"><span>${cap(DIA.format(pISO(d)))}${d > t ? ' · pendiente' : ''}</span><span>${own.length ? (net >= 0 ? '+' : '−') + eur(Math.abs(net)) : 'aparte'}</span></div><div class="txl">`;
+    h += `<div class="day num"><span>${cap((MR ? DIAY : DIA).format(pISO(d)).replace(/\.(?= )/g, ''))}${d > t ? ' · pendiente' : ''}</span><span>${own.length ? (net >= 0 ? '+' : '−') + eur(Math.abs(net)) : 'aparte'}</span></div><div class="txl">`;
     h += days[d].map(x => { const c = catOf(x.cat); return `<button class="tx ${x.date > t ? 'fut' : ''}" data-id="${x.id}"><div class="emo">${esc(c.emoji)}</div><div style="min-width:0"><div class="t1">${esc(x.note || c.name)}</div><div class="t2">${esc(c.name)}${x.rid ? ' · fijo' : ''}${c.aparte ? ' · aparte' : ''}</div></div><div class="amt num ${x.type === 'ingreso' ? 'pos' : ''}">${x.type === 'ingreso' ? '+' : '−'}${eur(x.amount)}</div></button>`; }).join('') + '</div>';
   }
   return h;
@@ -482,10 +507,60 @@ function yearCompare(Y) {
   return h;
 }
 
+// ---------- proyección ----------
+function avgSaving() { // ahorro propio medio de los últimos 12 meses cerrados (sin inversión)
+  const n = new Date(); let s = 0, k = 0;
+  for (let i = 1; i <= 12; i++) { const d = new Date(n.getFullYear(), n.getMonth() - i, 1), st = stats(d.getFullYear(), d.getMonth()); if (!st.ing && !st.gas) continue; s += st.ing - st.gas - st.pend; k++; }
+  return k ? { v: Math.round(s / k), k } : { v: 0, k: 0 };
+}
+function rProy() {
+  const P = D.settings.proy || {}, avg = avgSaving(), cap0 = +P.cap || 0, mon = P.mon != null && P.mon !== '' ? +P.mon : avg.v, rate = +P.rate || 0, yrs = +P.yrs || 5;
+  const n = new Date(), y0 = n.getFullYear(), m0 = n.getMonth(), r = rate / 100 / 12;
+  // saldo mes a mes desde fin de este mes
+  const pts = [{ t: 0, a: cap0, b: cap0, lbl: 'Hoy' }]; let a = cap0, b = cap0;
+  const total = yrs * 12 + (11 - m0);
+  for (let i = 1; i <= total; i++) { a = a * (1 + r) + mon; b = b + mon; const d = new Date(y0, m0 + i, 1); if (d.getMonth() === 11 || i === total) pts.push({ t: i, a, b, y: d.getFullYear(), m: d.getMonth() }); }
+  const marks = pts.filter(p => p.t > 0 && p.m === 11);
+  const at = k => { let a = cap0, b = cap0; for (let i = 0; i < k; i++) { a = a * (1 + r) + mon; b += mon; } return { a, b }; };
+  const field = (id, lbl, val, ph, suf) => `<label class="pf"><span>${lbl}</span><div><input id="${id}" class="inp num" inputmode="decimal" value="${val}" placeholder="${ph}"><i>${suf}</i></div></label>`;
+  let h = `<div class="chips" style="margin-top:6px">${[['semana', 'Semana'], ['mes', 'Mes'], ['anual', 'Año'], ['periodo', 'Período'], ['proy', 'Proyección']].map(([k, l]) => `<button class="chip ${V.gper === k ? 'on' : ''}" data-gp="${k}">${l}</button>`).join('')}</div>
+  <section class="card"><h2>¿Cuánto tendré?</h2>
+    <div class="pgrid">${field('pcap', 'Tengo ahora', P.cap ?? '', '0', '€')}${field('pmon', 'Ahorro al mes', P.mon ?? '', String(avg.v), '€')}${field('prate', 'Rentabilidad al año', P.rate ?? '', '0', '%')}
+    <label class="pf"><span>Hasta</span><div><select id="pyrs" class="inp">${[1, 2, 3, 4, 5, 6, 8, 10, 15, 20].map(k => `<option value="${k}" ${k === yrs ? 'selected' : ''}>${y0 + k}</option>`).join('')}</select></div></label></div>
+    <p class="hint" style="margin-bottom:0">${P.mon != null && P.mon !== '' ? 'Ahorro al mes puesto a mano.' : `Ahorro al mes: tu media de los últimos ${avg.k} meses cerrados, sin inversión.`} La rentabilidad es opcional (0 % = solo lo que ahorras). Lo que escribas se queda solo en este móvil.</p></section>`;
+  if (!cap0 && !mon) return h + '<div class="card"><div class="empty">Escribe cuánto tienes ahora para ver la proyección.</div></div>';
+  // gráfico
+  const W = 336, H = 210, L = 46, Rg = 12, T = 22, B = 24, xs = t => L + t / total * (W - L - Rg), maxV = Math.max(...pts.map(p => Math.max(p.a, p.b))), minV = Math.min(0, ...pts.map(p => Math.min(p.a, p.b)));
+  const step = (v => { const e = Math.pow(10, Math.floor(Math.log10(v / 4 || 1))); return [1, 2, 2.5, 5, 10].map(k => k * e).find(k => v / k <= 5); })(maxV - minV), top = Math.ceil(maxV / step) * step, bot = Math.floor(minV / step) * step;
+  const ys = v => T + (top - v) / (top - bot || 1) * (H - T - B), k0 = v => Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' M' : Math.abs(v) >= 1000 ? Math.round(v / 1000) + 'k' : Math.round(v);
+  const path = key => pts.map((p, i) => (i ? 'L' : 'M') + xs(p.t).toFixed(1) + ' ' + ys(p[key]).toFixed(1)).join(' ');
+  const grid = []; for (let v = bot; v <= top + 1e-6; v += step) grid.push(`<line x1="${L}" x2="${W - Rg}" y1="${ys(v)}" y2="${ys(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${ys(v) + 4}" text-anchor="end">${k0(v)}</text>`);
+  const every = marks.length > 8 ? Math.ceil(marks.length / 8) : 1;
+  h += `<section class="card"><h2>Tu dinero hasta ${y0 + yrs} <small>a 31 dic de cada año</small></h2><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Proyección del dinero hasta ${y0 + yrs}">
+    ${grid.join('')}
+    <path d="${path('a')} L${xs(total)} ${ys(Math.max(0, bot))} L${xs(0)} ${ys(Math.max(0, bot))} Z" fill="var(--good)" fill-opacity=".12"/>
+    ${rate ? `<path d="${path('b')}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4"/>` : ''}
+    <path d="${path('a')}" fill="none" stroke="var(--good)" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="${xs(0)}" cy="${ys(cap0)}" r="4" fill="var(--ink)"/>
+    ${marks.map((p, i) => `<circle cx="${xs(p.t)}" cy="${ys(p.a)}" r="4" fill="var(--good)" stroke="var(--card)" stroke-width="2"/>${i % every === 0 || i === marks.length - 1 ? `<text x="${xs(p.t)}" y="${ys(p.a) - 9}" text-anchor="${i === marks.length - 1 ? 'end' : 'middle'}" style="fill:var(--ink);font-weight:700">${k0(p.a)}</text><text x="${xs(p.t)}" y="${H - 6}" text-anchor="${i === marks.length - 1 ? 'end' : 'middle'}">${marks.length > 6 ? "'" + String(p.y).slice(2) : p.y}</text>` : ''}`).join('')}
+    <text x="${xs(0)}" y="${H - 6}" text-anchor="start">Hoy</text></svg>
+    <div class="legend num" style="margin-top:6px"><span><i style="background:var(--good)"></i>${rate ? 'Con ' + rate.toLocaleString('es-ES') + ' % al año' : 'Ahorrando ' + eur0(mon) + '/mes'}</span>${rate ? `<span><i style="background:var(--muted)"></i>Sin rentabilidad</span>` : ''}</div></section>`;
+  // tabla
+  const rows = [...[1, 2, 3, 5, 10].filter(k => k <= yrs && m0 !== 11).map(k => ({ lbl: 'En ' + k + (k === 1 ? ' año' : ' años'), ...at(k * 12) })), ...marks.map(p => ({ lbl: '31 dic ' + p.y, a: p.a, b: p.b, hd: true }))];
+  h += `<section class="card"><h2>Números</h2>${rows.map((x, i) => `${x.hd && !rows[i - 1]?.hd ? '<div class="hint" style="margin:10px 0 2px;font-weight:700">Por años</div>' : ''}<div class="prow num"><span>${x.lbl}</span><b>${eur0(x.a)}</b>${rate ? `<small>${x.a - x.b >= 0 ? '+' : '−'}${eur0(Math.abs(x.a - x.b))} de rentabilidad</small>` : `<small>+${eur0(x.a - cap0)}</small>`}</div>`).join('')}
+    <p class="hint">Supone que ahorras lo mismo cada mes${rate ? ' y que la rentabilidad es constante, cosa que en bolsa no pasa' : ''}. No cuenta la inflación ni impuestos.</p></section>`;
+  return h;
+}
+function bindProy() {
+  const set = (k, v) => { const P = D.settings.proy ||= {}; if (v === '' || v == null) delete P[k]; else P[k] = v; save(); render(); };
+  const num = v => { const t = String(v).replace(/[€%\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'); return t === '' ? '' : isFinite(+t) ? r2(+t) : ''; };
+  $('#pcap').onchange = e => set('cap', num(e.target.value)); $('#pmon').onchange = e => set('mon', num(e.target.value)); $('#prate').onchange = e => set('rate', num(e.target.value)); $('#pyrs').onchange = e => set('yrs', +e.target.value);
+}
 function rGraf() {
+  if (V.gper === 'proy') return rProy();
   const P = V.gper, R = gRange(), t = today(), cut = R.b > t && R.a <= t, b = cut ? t : R.b;
   const all = D.tx.filter(x => x.date >= R.a && x.date <= b), list = all.filter(x => !isAp(x)), ing = sumT(list, 'ingreso'), gas = sumT(list, 'gasto'), invN = INV() ? apNet(all) : 0, ingT = r2(ing + invN), aho = r2(ingT - gas);
-  let h = `<div class="chips" style="margin-top:6px">${[['semana', 'Semana'], ['mes', 'Mes'], ['anual', 'Año'], ['periodo', 'Período']].map(([k, l]) => `<button class="chip ${P === k ? 'on' : ''}" data-gp="${k}">${l}</button>`).join('')}</div>`;
+  let h = `<div class="chips" style="margin-top:6px">${[['semana', 'Semana'], ['mes', 'Mes'], ['anual', 'Año'], ['periodo', 'Período'], ['proy', 'Proyección']].map(([k, l]) => `<button class="chip ${P === k ? 'on' : ''}" data-gp="${k}">${l}</button>`).join('')}</div>`;
   h += `<div class="chips"><button class="chip ${INV() ? 'on' : ''}" data-inv="1">${INV() ? '✓ ' : ''}Incluir inversiones</button></div>`;
   if (P === 'periodo') h += `<div class="row" style="margin-top:4px"><label style="flex:1;font-size:13px;color:var(--soft)">Desde<input id="gfrom" class="inp" type="date" value="${R.a}"></label><label style="flex:1;font-size:13px;color:var(--soft)">Hasta<input id="gto" class="inp" type="date" value="${R.b}"></label></div>`;
   h += `<div class="tiles num"><div class="tile"><div class="k">Ingresos${INV() ? ' + inv.' : ''}</div><div class="v pos">${eur0(ingT)}</div></div><div class="tile"><div class="k">Gastos</div><div class="v">${eur0(gas)}</div></div><div class="tile"><div class="k">Ahorro${ingT > 0 ? ' · ' + Math.round(aho / ingT * 100) + '%' : ''}</div><div class="v ${aho >= 0 ? 'pos' : 'neg'}">${aho >= 0 ? '' : '−'}${eur0(Math.abs(aho))}</div></div></div>`;
@@ -549,7 +624,7 @@ function rAjustes() {
     <button class="btn ghost full" id="smm" style="margin-top:8px">Importar de la app anterior</button>
     <p class="hint">Los datos solo están en este móvil. Guarda una copia de vez en cuando: si borras los datos del navegador o desinstalas la app, se pierden. ${D.tx.length} movimientos.</p>
     <button class="btn danger full" id="swipe" style="margin-top:12px">Borrar todos los datos</button></section>
-  <p class="hint" style="text-align:center">Cuentas · versión 1.8 · sin anuncios ni conexión</p>`;
+  <p class="hint" style="text-align:center">Cuentas · versión 1.9 · sin anuncios ni conexión</p>`;
 }
 
 function bindAjustes() {
@@ -736,6 +811,7 @@ $('#next').onclick = () => shift(1);
 $('#fab').onclick = () => openEntry(null);
 $('#main').onclick = e => {
   const tx = e.target.closest('.tx'); if (tx) return openEntry(D.tx.find(t => t.id === tx.dataset.id));
+  const mp = e.target.closest('[data-mp]'); if (mp) { V.mper = mp.dataset.mp; return render(); }
   const ch = e.target.closest('[data-f]'); if (ch) { V.filt = ch.dataset.f; return render(); }
   const gv = e.target.closest('[data-gv]'); if (gv) { V.gview = gv.dataset.gv; return render(); }
   const sg = e.target.closest('#gseg button'); if (sg) { V.gtype = sg.dataset.t; return render(); }
