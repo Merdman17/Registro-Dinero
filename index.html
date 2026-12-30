@@ -115,7 +115,10 @@ dialog::backdrop{background:rgba(20,10,5,.45)}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--card2);border-radius:14px;padding:4px;gap:4px}
 .seg button{border:0;background:none;border-radius:10px;padding:9px;font-weight:700;color:var(--soft)}
 .seg button.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
-.seg button.on.g{color:var(--accent)}.seg button.on.i{color:var(--good)}
+.seg button.on.g{color:var(--accent)}.seg button.on.i{color:var(--good)}.seg button.on.a{color:#7C3AED}
+.seg3{grid-template-columns:1fr 1fr 1fr}
+.tx .amt.ao{color:#7C3AED}@media (prefers-color-scheme:dark){.tx .amt.ao,.seg button.on.a{color:#B79CFF}}
+.aobox{border-left:4px solid #7C3AED}
 .amtin{display:flex;align-items:baseline;justify-content:center;gap:6px;margin:14px 0 6px}
 .amtin input{width:100%;max-width:260px;border:0;background:none;font-size:44px;font-weight:800;text-align:right;outline:none;padding:0}
 .amtin span{font-size:30px;font-weight:700;color:var(--soft)}
@@ -195,7 +198,8 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}
 <dialog id="entry">
   <form class="sheet" id="ef" autocomplete="off">
     <div class="grab"></div>
-    <div class="seg" id="etype"><button type="button" data-t="gasto" class="g">Gasto</button><button type="button" data-t="ingreso" class="i">Ingreso</button></div>
+    <div class="seg seg3" id="etype"><button type="button" data-t="gasto" class="g">Gasto</button><button type="button" data-t="ingreso" class="i">Ingreso</button><button type="button" data-t="aporte" class="a">Aportación</button></div>
+    <p class="hint" id="eao" hidden>Dinero que pasas de tu ahorro a una inversión (plan de pensiones, bolsa…). No es gasto: sigue siendo tuyo.</p>
     <div class="amtin"><input id="eamt" inputmode="decimal" placeholder="0" aria-label="Importe"><span>€</span><button type="button" class="calcb" id="ecalcb" aria-label="Calculadora"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7.5h7M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/></svg></button></div>
     <input id="enote" class="inp" list="notes" placeholder="Concepto (opcional)" maxlength="80">
     <datalist id="notes"></datalist>
@@ -300,16 +304,29 @@ const counts = t => INV() || !isAp(t);
 const apNet = l => r2(l.reduce((q, x) => q + (isAp(x) ? (x.type === 'ingreso' ? x.amount : -x.amount) : 0), 0)); // ganancias − pérdidas
 const inMonth = (y, m, all) => { const k = mkey(y, m); return D.tx.filter(t => t.date.startsWith(k) && (all || !isAp(t))); };
 function migrate() {
-  if (migrateGroups()) save();
+  if (migrateAporte() | migrateGroups()) save();
   const s = D.settings; if (s.mig >= 2) return;
   const AP = /bolsa|inmobil|inversi|crowd|loter|premio|acciones|etf|cripto/i;
-  for (const c of D.cats) if (c.aparte === undefined && AP.test(c.name)) c.aparte = true;
+  for (const c of D.cats) if (c.type !== 'aporte' && c.aparte === undefined && AP.test(c.name)) c.aparte = true;
   if (D.cats.some(c => c.aparte && c.type === 'ingreso') && !D.cats.some(c => c.aparte && c.type === 'gasto')) D.cats.push({ id: 'c' + uid(), type: 'gasto', emoji: '📉', name: 'Bolsa (pérdidas)', aparte: true });
   s.mig = 2; save();
 }
 const DEFAULT_GROUPS = [['gfijos', '📌', 'Fijos', /coche|gasolina|suscrip|fijo|seguro|garaje/i], ['gcomida', '🍽️', 'Comida', /comida|restaur|s[uú]per|diario|bar/i], ['gocio', '🎉', 'Ocio y viajes', /ocio|viaje|transporte|entreten|cultura/i], ['gsalud', '🧘🏼', 'Salud', /salud|gimnas|deporte/i], ['gvicio', '💨', 'Vaper y lotería', /vaper|tabaco|apuesta|loter/i], ['gpers', '🛍️', 'Compras y regalos', /compra|regalo|ropa|casa/i], ['gform', '📙', 'Formación', /educa|form|curso|opos/i]];
 const OTROS_G = { id: '', emoji: '➕', name: 'Otros' };
 const groupOf = c => (c && D.groups?.find(g => g.id === c.g)) || OTROS_G;
+const APORTE_CATS = [['🏦', 'Plan de pensiones'], ['📈', 'Bolsa (eToro, IBKR)'], ['🏗️', 'Crowdlending'], ['💼', 'Otra inversión']];
+function migrateAporte() {
+  if (D.cats.some(c => c.type === 'aporte')) return false;
+  for (const [emoji, name] of APORTE_CATS) D.cats.push({ id: 'c' + uid(), type: 'aporte', emoji, name });
+  return true;
+}
+const sumAo = l => r2(l.reduce((q, x) => q + (x.type === 'aporte' ? x.amount : 0), 0));
+function aporteBox(l, ahorro) { // desglose: a dónde ha ido el ahorro
+  const ao = l.filter(x => x.type === 'aporte'); if (!ao.length) return '';
+  const tot = sumAo(ao), by = {}; for (const x of ao) by[x.cat] = (by[x.cat] || 0) + x.amount;
+  const ent = Object.entries(by).sort((a, b) => b[1] - a[1]);
+  return `<div class="invbox num aobox"><div><b>Aportado a inversión</b> · sale de tu ahorro<small>${ent.map(([id, v]) => esc(catOf(id).emoji + ' ' + catOf(id).name) + ' ' + eur0(v)).join(' · ')}${ahorro != null ? ` · queda en cuenta ${eur0(ahorro - tot)}` : ''}</small></div><b>${eur0(tot)}</b></div>`;
+}
 function migrateGroups() {
   if (Array.isArray(D.groups)) return false;
   D.groups = DEFAULT_GROUPS.map(([id, emoji, name]) => ({ id, emoji, name }));
@@ -318,7 +335,7 @@ function migrateGroups() {
 }
 function stats(y, m, all) {
   const t = today(); let gas = 0, pend = 0, ing = 0;
-  for (const x of inMonth(y, m, all)) { if (x.type === 'gasto') { if (x.date <= t) gas += x.amount; else pend += x.amount; } else ing += x.amount; }
+  for (const x of inMonth(y, m, all)) { if (x.type === 'gasto') { if (x.date <= t) gas += x.amount; else pend += x.amount; } else if (x.type === 'ingreso') ing += x.amount; }
   return { gas: r2(gas), pend: r2(pend), ing: r2(ing) };
 }
 function byCat(list, type) { const o = {}; for (const x of list) if (x.type === type) o[x.cat] = (o[x.cat] || 0) + x.amount; return o; }
@@ -421,16 +438,17 @@ function rMovs() {
   const apl = list.filter(isAp), apn = r2(apl.reduce((a, x) => a + (x.type === 'ingreso' ? x.amount : -x.amount), 0));
   let h = `<input id="q" class="search" type="search" placeholder="Buscar concepto o categoría" value="${esc(V.q)}">
     <div class="chips">${MPER.map(([k, l]) => `<button class="chip ${(V.mper || 'mes') === k ? 'on' : ''}" data-mp="${k}">${l}</button>`).join('')}</div>
-    <div class="chips">${[['todos', 'Todos'], ['gasto', 'Gastos'], ['ingreso', 'Ingresos']].map(([k, l]) => `<button class="chip ${V.filt === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
+    <div class="chips">${[['todos', 'Todos'], ['gasto', 'Gastos'], ['ingreso', 'Ingresos'], ['aporte', 'Aportaciones']].map(([k, l]) => `<button class="chip ${V.filt === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('')}</div>
     ${filtered ? `<p class="hint num" style="margin:0 4px 6px">${list.length} ${list.length === 1 ? 'movimiento' : 'movimientos'}${MR ? ' · ' + MR.label.toLowerCase() : ''}${q ? ' con «' + esc(V.q.trim()) + '»' : ''}</p>` : ''}
     <div class="tiles num"><div class="tile"><div class="k">Ingresos</div><div class="v pos">${eur0(s.ing)}</div></div><div class="tile"><div class="k">Gastos</div><div class="v">${eur0(s.gas + s.pend)}</div></div><div class="tile"><div class="k">Balance</div><div class="v ${s.ing - s.gas - s.pend >= 0 ? 'pos' : 'neg'}">${eur0(s.ing - s.gas - s.pend)}</div></div></div>`;
+  h += aporteBox(list, null);
   if (apl.length) h += `<p class="hint num" style="margin:-4px 4px 8px">Aparte (inversión): <b class="${apn >= 0 ? 'pos' : 'neg'}">${apn >= 0 ? '+' : '−'}${eur(Math.abs(apn))}</b>. No entra en las cifras de arriba.</p>`;
   if (!list.length) return h + `<div class="empty">${q ? 'No aparece en ' + (MR ? MR.label.toLowerCase() : 'este mes') + '.' + (MR?.label === 'Todo' ? '' : ' Prueba con un periodo más largo.') : 'No hay movimientos ' + (MR ? 'en este periodo.' : 'este mes.')}</div>`;
   const days = {}; for (const x of list) (days[x.date] ||= []).push(x);
   for (const d of Object.keys(days)) {
-    const own = days[d].filter(x => !isAp(x)), net = own.reduce((a, x) => a + (x.type === 'ingreso' ? x.amount : -x.amount), 0);
-    h += `<div class="day num"><span>${cap((MR ? DIAY : DIA).format(pISO(d)).replace(/\.(?= )/g, ''))}${d > t ? ' · pendiente' : ''}</span><span>${own.length ? (net >= 0 ? '+' : '−') + eur(Math.abs(net)) : 'aparte'}</span></div><div class="txl">`;
-    h += days[d].map(x => { const c = catOf(x.cat); return `<button class="tx ${x.date > t ? 'fut' : ''}" data-id="${x.id}"><div class="emo">${esc(c.emoji)}</div><div style="min-width:0"><div class="t1">${esc(x.note || c.name)}</div><div class="t2">${esc(c.name)}${x.rid ? ' · fijo' : ''}${c.aparte ? ' · aparte' : ''}</div></div><div class="amt num ${x.type === 'ingreso' ? 'pos' : ''}">${x.type === 'ingreso' ? '+' : '−'}${eur(x.amount)}</div></button>`; }).join('') + '</div>';
+    const own = days[d].filter(x => !isAp(x) && x.type !== 'aporte'), net = own.reduce((a, x) => a + (x.type === 'ingreso' ? x.amount : -x.amount), 0);
+    h += `<div class="day num"><span>${cap((MR ? DIAY : DIA).format(pISO(d)).replace(/\.(?= )/g, ''))}${d > t ? ' · pendiente' : ''}</span><span>${own.length ? (net >= 0 ? '+' : '−') + eur(Math.abs(net)) : days[d].some(x => x.type === 'aporte') ? 'aportación' : 'aparte'}</span></div><div class="txl">`;
+    h += days[d].map(x => { const c = catOf(x.cat); return `<button class="tx ${x.date > t ? 'fut' : ''}" data-id="${x.id}"><div class="emo">${esc(c.emoji)}</div><div style="min-width:0"><div class="t1">${esc(x.note || c.name)}</div><div class="t2">${esc(c.name)}${x.type === 'aporte' ? ' · aportación' : ''}${x.rid ? ' · fijo' : ''}${c.aparte ? ' · aparte' : ''}</div></div><div class="amt num ${x.type === 'ingreso' ? 'pos' : x.type === 'aporte' ? 'ao' : ''}">${x.type === 'ingreso' ? '+' : x.type === 'aporte' ? '→ ' : '−'}${eur(x.amount)}</div></button>`; }).join('') + '</div>';
   }
   return h;
 }
@@ -473,7 +491,7 @@ function monthItem(y, m, on) { const s = stats(y, m), iv = INV() ? apNet(inMonth
 // Acumulado del año (ahorro, gastos o ingresos) frente al año anterior, con previsión
 function cum(Y, kind, upto) {
   const c = Array(13).fill(0), pre = Y + '-';
-  for (const x of D.tx) if (x.date.startsWith(pre) && x.date <= upto && (kind === 'gasto' ? !isAp(x) : counts(x))) c[+x.date.slice(5, 7)] += kind === 'ahorro' || (kind === 'ingreso' && isAp(x)) ? (x.type === 'ingreso' ? x.amount : -x.amount) : (x.type === kind ? x.amount : 0);
+  for (const x of D.tx) if (x.type !== 'aporte' && x.date.startsWith(pre) && x.date <= upto && (kind === 'gasto' ? !isAp(x) : counts(x))) c[+x.date.slice(5, 7)] += kind === 'ahorro' || (kind === 'ingreso' && isAp(x)) ? (x.type === 'ingreso' ? x.amount : -x.amount) : (x.type === kind ? x.amount : 0);
   for (let i = 1; i <= 12; i++) c[i] += c[i - 1];
   return c.map(r2);
 }
@@ -534,7 +552,8 @@ function simPot(p, months, rate) { // interés compuesto mensual con aportación
 function rProy() {
   const P = proyData(), avg = avgSaving(), yrs = +P.yrs || 5, n = new Date(), y0 = n.getFullYear(), m0 = n.getMonth();
   const total = yrs * 12 + (11 - m0);
-  const pots = P.pots.map((p, i) => ({ ...p, i, c: POTC[i % POTC.length], cap: +p.cap || 0, mon: p.mon !== '' && p.mon != null ? +p.mon : i === 0 ? avg.v : 0, auto: i === 0 && (p.mon === '' || p.mon == null), rate: +p.rate || 0 }));
+  const setMon = p => p.mon !== '' && p.mon != null, others = P.pots.slice(1).reduce((a, p) => a + (setMon(p) ? +p.mon : 0), 0);
+  const pots = P.pots.map((p, i) => ({ ...p, i, c: POTC[i % POTC.length], cap: +p.cap || 0, mon: setMon(p) ? +p.mon : i === 0 ? Math.max(0, avg.v - others) : 0, auto: i === 0 && !setMon(p), rate: +p.rate || 0 }));
   pots.forEach(p => p.ser = simPot(p, total, p.rate));
   const tot = Array.from({ length: total + 1 }, (_, k) => pots.reduce((a, p) => a + p.ser[k], 0));
   const ends = []; for (let k = 1; k <= total; k++) if (new Date(y0, m0 + k, 1).getMonth() === 11 || k === total) ends.push({ k, y: new Date(y0, m0 + k - 1, 1).getFullYear() });
@@ -543,8 +562,8 @@ function rProy() {
   <section class="card"><h2>¿Cuánto tendré?</h2>
     <label class="pf" style="margin-bottom:6px"><span>Hasta</span><div><select id="pyrs" class="inp">${[1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30].map(k => `<option value="${k}" ${k === yrs ? 'selected' : ''}>31 dic ${y0 + k}</option>`).join('')}</select></div></label>
     ${pots.map(p => `<div class="pot" style="border-left-color:${p.c}"><div class="row" style="align-items:center;gap:6px"><input class="inp pin pnm" data-pi="${p.i}" data-k="name" value="${esc(P.pots[p.i].name || '')}" maxlength="30" placeholder="Nombre" aria-label="Nombre de la bolsa">${P.pots.length > 1 ? `<button class="x pdel" data-pi="${p.i}" aria-label="Quitar ${esc(p.name)}">✕</button>` : ''}</div>
-      <div class="pgrid">${inp(p, 'cap', 'Tengo ahora', '0', '€')}${inp(p, 'mon', 'Aporto al mes', p.i === 0 ? String(avg.v) : '0', '€')}${inp(p, 'rate', 'Rentabilidad al año', '0', '%')}<div class="pf"><span>Al año aporto</span><b class="num" style="display:block;padding:12px 2px;font-size:17px">${eur0(p.mon * 12)}</b></div></div>
-      ${p.auto ? `<p class="hint" style="margin:4px 0 0">Aporte al mes: tu ahorro medio de los últimos ${avg.k} meses, sin inversión. Escribe otro si quieres.</p>` : ''}</div>`).join('')}
+      <div class="pgrid">${inp(p, 'cap', 'Tengo ahora', '0', '€')}${inp(p, 'mon', 'Aporto al mes', p.i === 0 ? String(Math.max(0, avg.v - others)) : '0', '€')}${inp(p, 'rate', 'Rentabilidad al año', '0', '%')}<div class="pf"><span>Al año aporto</span><b class="num" style="display:block;padding:12px 2px;font-size:17px">${eur0(p.mon * 12)}</b></div></div>
+      ${p.auto ? `<p class="hint" style="margin:4px 0 0">Aporte al mes: tu ahorro medio de los últimos ${avg.k} meses (${eur0(avg.v)})${others ? ` menos los ${eur0(others)} que van a las otras bolsas, para no contarlos dos veces` : ''}. Escribe otro si quieres.</p>` : ''}</div>`).join('')}
     <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">${[['Inversión', 125, 7], ['Plan de pensiones', 125, 7], ['Otra bolsa', 0, 0]].map(([nm, mo, rt]) => `<button class="chip padd" data-nm="${nm}" data-mo="${mo}" data-rt="${rt}">+ ${nm}</button>`).join('')}</div>
     <p class="hint" style="margin-bottom:0">Separa lo que es ahorro (0 % o lo que te dé la cuenta remunerada) de lo invertido, cada uno con su rentabilidad. Lo que escribas se queda solo en este móvil.</p></section>`;
   if (!tot.some(v => v)) return h + '<div class="card"><div class="empty">Escribe cuánto tienes para ver la proyección.</div></div>';
@@ -597,6 +616,7 @@ function rGraf() {
   h += `<div class="tiles num"><div class="tile"><div class="k">Ingresos${INV() ? ' + inv.' : ''}</div><div class="v pos">${eur0(ingT)}</div></div><div class="tile"><div class="k">Gastos</div><div class="v">${eur0(gas)}</div></div><div class="tile"><div class="k">Ahorro${ingT > 0 ? ' · ' + Math.round(aho / ingT * 100) + '%' : ''}</div><div class="v ${aho >= 0 ? 'pos' : 'neg'}">${aho >= 0 ? '' : '−'}${eur0(Math.abs(aho))}</div></div></div>`;
   { const ap = all.filter(isAp), a1 = sumT(ap, 'ingreso'), a2 = sumT(ap, 'gasto'), net = r2(a1 - a2);
     if (ap.length) h += `<div class="invbox num"><div><b>Inversión</b> · diferencial de patrimonio<small>ganancias ${eur0(a1)} · pérdidas ${eur0(a2)} · ${INV() ? 'sumada a ingresos y ahorro' : 'no cuenta en el ahorro'}</small></div><b class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : '−'}${eur0(Math.abs(net))}</b></div>`; }
+  h += aporteBox(all, r2(ing - gas));
   if (cut) h += `<p class="hint" style="margin:-4px 4px 4px">Hasta hoy, ${dc(t)}. No cuenta lo que está por pagar.</p>`;
   if (P === 'anual') { const nn = new Date(), nc = V.y === nn.getFullYear() ? nn.getMonth() : V.y < nn.getFullYear() ? 12 : 0; if (nc > 0) { let s = 0; for (let i = 0; i < nc; i++) { const it = monthItem(V.y, i, false); s += it.sv; } h += `<p class="hint num" style="margin:-2px 4px 4px">Ahorro medio al mes: <b>${eur0(s / nc)}</b> (${nc} ${nc === 1 ? 'mes cerrado' : 'meses cerrados'}${INV() ? '' : ', sin inversión'}).</p>`; } }
   if (P === 'anual') h += yearCompare(V.y);
@@ -635,7 +655,7 @@ function rGraf() {
 function rAjustes() {
   const gc = D.cats.filter(c => c.type === 'gasto'), ic = D.cats.filter(c => c.type === 'ingreso');
   const gsel = c => c.type !== 'gasto' || c.aparte ? '' : `<select class="gsel" aria-label="Grupo de ${esc(c.name)}"><option value="">Otros</option>${(D.groups || []).map(g => `<option value="${g.id}" ${c.g === g.id ? 'selected' : ''}>${esc(g.emoji + ' ' + g.name)}</option>`).join('')}</select>`;
-  const catRows = list => list.map(c => `<div class="edrow" data-cid="${c.id}"><input class="e" value="${esc(c.emoji)}" maxlength="8" aria-label="Emoji"><input class="nm" value="${esc(c.name)}" maxlength="40" aria-label="Nombre">${gsel(c)}<label class="ap"><input type="checkbox" class="apch" ${c.aparte ? 'checked' : ''} aria-label="Aparte: ${esc(c.name)}">Aparte</label><button class="x del-cat" aria-label="Eliminar ${esc(c.name)}">✕</button></div>`).join('');
+  const catRows = list => list.map(c => `<div class="edrow" data-cid="${c.id}"><input class="e" value="${esc(c.emoji)}" maxlength="8" aria-label="Emoji"><input class="nm" value="${esc(c.name)}" maxlength="40" aria-label="Nombre">${gsel(c)}${c.type === 'aporte' ? '<span></span>' : `<label class="ap"><input type="checkbox" class="apch" ${c.aparte ? 'checked' : ''} aria-label="Aparte: ${esc(c.name)}">Aparte</label>`}<button class="x del-cat" aria-label="Eliminar ${esc(c.name)}">✕</button></div>`).join('');
   return `<section class="card"><h2>Límite de gasto al mes</h2><div class="field"><span>Límite mensual</span><input type="number" id="slimit" min="0" step="10" value="${D.settings.limit}" inputmode="decimal"></div>
     <p class="hint">Es lo que la pantalla de inicio reparte entre los días del mes. Incluye los fijos.</p></section>
   <section class="card"><h2>Presupuestos por categoría</h2>${gc.filter(c => !c.aparte).map(c => `<div class="field"><span>${esc(c.emoji)} ${esc(c.name)}</span><input type="number" class="sbud" data-cid="${c.id}" min="0" step="5" placeholder="—" value="${c.budget || ''}" inputmode="decimal"></div>`).join('')}<p class="hint">Deja vacío para no poner presupuesto.</p></section>
@@ -645,6 +665,7 @@ function rAjustes() {
     ${(D.groups || []).map(g => `<div class="edrow gr" data-gid="${g.id}"><input class="e ge" value="${esc(g.emoji)}" maxlength="8" aria-label="Emoji del grupo"><input class="nm gn" value="${esc(g.name)}" maxlength="30" aria-label="Nombre del grupo"><button class="x del-grp" aria-label="Eliminar grupo ${esc(g.name)}">✕</button></div><div class="hint" style="margin:-2px 0 6px 60px">${esc(gc.filter(c => c.g === g.id && !c.aparte).map(c => c.name).join(', ') || 'Sin categorías')}</div>`).join('')}
     <button class="btn ghost full" id="add-grp" style="margin-top:8px">+ Grupo</button></section>
   <section class="card"><h2>Categorías</h2><details><summary>Gastos (${gc.length})</summary>${catRows(gc)}<button class="btn ghost full add-cat" data-t="gasto" style="margin-top:8px">+ Categoría de gasto</button></details>
+    <details><summary>Aportaciones (${D.cats.filter(c => c.type === 'aporte').length})</summary>${catRows(D.cats.filter(c => c.type === 'aporte'))}<button class="btn ghost full add-cat" data-t="aporte" style="margin-top:8px">+ Destino de aportación</button></details>
     <details><summary>Ingresos (${ic.length})</summary>${catRows(ic)}<button class="btn ghost full add-cat" data-t="ingreso" style="margin-top:8px">+ Categoría de ingreso</button></details>
     <p class="hint">«Aparte» es para la bolsa, las inversiones y lo extraordinario (lotería…): no cuenta como ahorro ni en el límite del mes, y se ve como diferencial de patrimonio en Gráficos. Salario, cuenta remunerada y reembolsos cuentan como ahorro.</p></section>
   <section class="card"><h2>Seguridad</h2><p class="hint" style="margin-top:0">${CK ? 'La app está protegida con PIN y los datos se guardan cifrados.' : 'Con un PIN, los datos se guardan cifrados y la app pide el PIN al abrirse.'}</p>
@@ -655,7 +676,7 @@ function rAjustes() {
     <button class="btn ghost full" id="smm" style="margin-top:8px">Importar de la app anterior</button>
     <p class="hint">Los datos solo están en este móvil. Guarda una copia de vez en cuando: si borras los datos del navegador o desinstalas la app, se pierden. ${D.tx.length} movimientos.</p>
     <button class="btn danger full" id="swipe" style="margin-top:12px">Borrar todos los datos</button></section>
-  <p class="hint" style="text-align:center">Cuentas · versión 2.0 · sin anuncios ni conexión</p>`;
+  <p class="hint" style="text-align:center">Cuentas · versión 2.1 · sin anuncios ni conexión</p>`;
 }
 
 function bindAjustes() {
@@ -689,7 +710,7 @@ function bindAjustes() {
 // ---------- copias ----------
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
 function exportJSON() { download('cuentas-copia-' + today() + '.json', JSON.stringify(D), 'application/json'); D.lastBackup = Date.now(); save(); }
-function exportCSV() { const q = s => '"' + String(s ?? '').replace(/"/g, '""') + '"'; const rows = [['Fecha', 'Tipo', 'Categoría', 'Concepto', 'Importe'].join(';')].concat([...D.tx].sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.type, q(catOf(t.cat).name), q(t.note), String(t.type === 'gasto' ? -t.amount : t.amount).replace('.', ',')].join(';'))); download('cuentas-' + today() + '.csv', '﻿' + rows.join('\n'), 'text/csv'); }
+function exportCSV() { const q = s => '"' + String(s ?? '').replace(/"/g, '""') + '"'; const rows = [['Fecha', 'Tipo', 'Categoría', 'Concepto', 'Importe'].join(';')].concat([...D.tx].sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.type, q(catOf(t.cat).name), q(t.note), String(t.type === 'ingreso' ? t.amount : -t.amount).replace('.', ',')].join(';'))); download('cuentas-' + today() + '.csv', '﻿' + rows.join('\n'), 'text/csv'); }
 function valid(d) { return d && d.v === 1 && Array.isArray(d.cats) && Array.isArray(d.tx) && Array.isArray(d.rec) && d.settings; }
 async function replaceWith(d, from) {
   if (!valid(d)) throw new Error('El archivo no tiene el formato de Cuentas.');
@@ -732,7 +753,7 @@ function paintEntry() {
   $$('#etype button').forEach(b => b.classList.toggle('on', b.dataset.t === E.type));
   const list = D.cats.filter(c => c.type === E.type);
   if (!list.some(c => c.id === E.cat)) E.cat = null;
-  $('#eap').hidden = !(E.cat && catOf(E.cat).aparte);
+  $('#eap').hidden = !(E.cat && catOf(E.cat).aparte); $('#eao').hidden = E.type !== 'aporte';
   const go = c => { const i = (D.groups || []).findIndex(g => g.id === c.g); return i < 0 ? 99 : i; };
   if (E.type === 'gasto') list.sort((a, b) => go(a) - go(b));
   $('#ecats').innerHTML = list.map(c => `<button type="button" class="cat ${c.id === E.cat ? 'on' : ''}" data-cid="${c.id}"><b>${esc(c.emoji)}</b><span>${esc(c.name)}</span></button>`).join('');
@@ -763,7 +784,7 @@ $('#ef').onsubmit = async e => {
   }
   delete D.fresh; $('#entry').close(); runRecurring(); await save();
   const d = pISO(date); if (!E.id) { V.y = d.getFullYear(); V.m = d.getMonth(); }
-  render(); toast((E.type === 'gasto' ? 'Gasto' : 'Ingreso') + (E.id ? ' cambiado' : ' de ' + eur(amount) + ' en ' + catOf(E.cat).name), false, before);
+  render(); toast(({ gasto: 'Gasto', ingreso: 'Ingreso', aporte: 'Aportación' })[E.type] + (E.id ? ' cambiado' : ' de ' + eur(amount) + ' en ' + catOf(E.cat).name), false, before);
 };
 $('#edel').onclick = async () => { const before = JSON.stringify(D); D.tx = D.tx.filter(t => t.id !== E.id); $('#entry').close(); await save(); render(); toast('Movimiento eliminado', false, before); };
 
