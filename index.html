@@ -50,12 +50,19 @@ main{padding:0 16px 16px;max-width:640px;margin:0 auto}
 .bar>b.over{background:var(--accent)}.bar>b.near{background:var(--warn)}
 .crow{display:grid;grid-template-columns:36px 1fr auto;gap:4px 10px;align-items:center;padding:8px 0}
 .crow+.crow{border-top:1px solid var(--line)}
+.pot{border-left:4px solid;padding:8px 0 8px 10px;margin:8px 0}.pot+.pot{margin-top:12px}
+.pot .pnm{margin:0 0 6px;font-weight:700;flex:1}
+.split{height:8px;border-radius:4px;background:var(--track);overflow:hidden;margin-top:6px}.split b{display:block;height:100%}
+.rgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.rcell{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 6px;text-align:center;color:var(--ink)}
+.rcell span{display:block;font-size:12px;color:var(--soft)}.rcell b{font-size:16px}
+.rcell.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
 .pf span{display:block;font-size:13px;color:var(--soft);margin-bottom:2px}
 .pf div{position:relative}.pf .inp{margin:0;padding-right:30px;font-size:17px;font-weight:700}
 .pf i{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--soft);font-weight:700}
-.prow{display:grid;grid-template-columns:1fr auto;gap:0 10px;padding:8px 0;align-items:baseline}.prow+.prow{border-top:1px solid var(--line)}
-.prow b{font-size:18px}.prow small{grid-column:2;text-align:right;color:var(--soft);font-size:12px}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;padding:8px 0;align-items:baseline}.prow+.prow{border-top:1px solid var(--line)}
+.prow b{font-size:18px}.prow small{grid-column:1/-1;text-align:right;color:var(--soft);font-size:12px}
 .grp{padding:4px 0}.grp+.grp{border-top:1px solid var(--line);margin-top:4px;padding-top:8px}
 .grp>.crow .n{font-weight:800}
 .grp .sub{padding-left:22px}
@@ -332,7 +339,7 @@ function render() {
   $('#title').textContent = { inicio: 'Cuentas', movs: 'Movimientos', graf: 'Gráficos', ajustes: 'Ajustes' }[V.tab];
   $('#main').innerHTML = { inicio: rInicio, movs: rMovs, graf: rGraf, ajustes: rAjustes }[V.tab]();
   if (V.tab === 'ajustes') bindAjustes();
-  if (V.tab === 'graf' && $('#pcap')) bindProy();
+  if (V.tab === 'graf' && $('#pyrs')) bindProy();
   if (V.tab === 'graf' && $('#gfrom')) { $('#gfrom').onchange = e => { V.gfrom = e.target.value; render(); }; $('#gto').onchange = e => { V.gto = e.target.value; render(); }; }
   if (V.tab === 'movs') { const s = $('#q'); s.value = V.q; s.oninput = () => { V.q = s.value; const p = s.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); }; }
 }
@@ -513,48 +520,72 @@ function avgSaving() { // ahorro propio medio de los últimos 12 meses cerrados 
   for (let i = 1; i <= 12; i++) { const d = new Date(n.getFullYear(), n.getMonth() - i, 1), st = stats(d.getFullYear(), d.getMonth()); if (!st.ing && !st.gas) continue; s += st.ing - st.gas - st.pend; k++; }
   return k ? { v: Math.round(s / k), k } : { v: 0, k: 0 };
 }
+function proyData() {
+  const P = D.settings.proy ||= {};
+  if (!Array.isArray(P.pots)) { P.pots = [{ id: 'p1', name: 'Ahorro', cap: P.cap ?? '', mon: P.mon ?? '', rate: P.rate ?? '' }]; delete P.cap; delete P.mon; delete P.rate; }
+  return P;
+}
+const POTC = ['#2F7D4F', '#7C3AED', '#0E7490', '#CA8A04', '#BE185D', '#1D4ED8'];
+function simPot(p, months, rate) { // interés compuesto mensual con aportación al final de cada mes
+  const r = rate / 100 / 12; let v = p.cap, out = [v];
+  for (let i = 1; i <= months; i++) { v = v * (1 + r) + p.mon; out.push(v); }
+  return out;
+}
 function rProy() {
-  const P = D.settings.proy || {}, avg = avgSaving(), cap0 = +P.cap || 0, mon = P.mon != null && P.mon !== '' ? +P.mon : avg.v, rate = +P.rate || 0, yrs = +P.yrs || 5;
-  const n = new Date(), y0 = n.getFullYear(), m0 = n.getMonth(), r = rate / 100 / 12;
-  // saldo mes a mes desde fin de este mes
-  const pts = [{ t: 0, a: cap0, b: cap0, lbl: 'Hoy' }]; let a = cap0, b = cap0;
+  const P = proyData(), avg = avgSaving(), yrs = +P.yrs || 5, n = new Date(), y0 = n.getFullYear(), m0 = n.getMonth();
   const total = yrs * 12 + (11 - m0);
-  for (let i = 1; i <= total; i++) { a = a * (1 + r) + mon; b = b + mon; const d = new Date(y0, m0 + i, 1); if (d.getMonth() === 11 || i === total) pts.push({ t: i, a, b, y: d.getFullYear(), m: d.getMonth() }); }
-  const marks = pts.filter(p => p.t > 0 && p.m === 11);
-  const at = k => { let a = cap0, b = cap0; for (let i = 0; i < k; i++) { a = a * (1 + r) + mon; b += mon; } return { a, b }; };
-  const field = (id, lbl, val, ph, suf) => `<label class="pf"><span>${lbl}</span><div><input id="${id}" class="inp num" inputmode="decimal" value="${val}" placeholder="${ph}"><i>${suf}</i></div></label>`;
+  const pots = P.pots.map((p, i) => ({ ...p, i, c: POTC[i % POTC.length], cap: +p.cap || 0, mon: p.mon !== '' && p.mon != null ? +p.mon : i === 0 ? avg.v : 0, auto: i === 0 && (p.mon === '' || p.mon == null), rate: +p.rate || 0 }));
+  pots.forEach(p => p.ser = simPot(p, total, p.rate));
+  const tot = Array.from({ length: total + 1 }, (_, k) => pots.reduce((a, p) => a + p.ser[k], 0));
+  const ends = []; for (let k = 1; k <= total; k++) if (new Date(y0, m0 + k, 1).getMonth() === 11 || k === total) ends.push({ k, y: new Date(y0, m0 + k - 1, 1).getFullYear() });
+  const inp = (p, k, lbl, ph, suf) => `<label class="pf"><span>${lbl}</span><div><input class="inp num pin" data-pi="${p.i}" data-k="${k}" inputmode="decimal" value="${esc(P.pots[p.i][k] ?? '')}" placeholder="${ph}"><i>${suf}</i></div></label>`;
   let h = `<div class="chips" style="margin-top:6px">${[['semana', 'Semana'], ['mes', 'Mes'], ['anual', 'Año'], ['periodo', 'Período'], ['proy', 'Proyección']].map(([k, l]) => `<button class="chip ${V.gper === k ? 'on' : ''}" data-gp="${k}">${l}</button>`).join('')}</div>
   <section class="card"><h2>¿Cuánto tendré?</h2>
-    <div class="pgrid">${field('pcap', 'Tengo ahora', P.cap ?? '', '0', '€')}${field('pmon', 'Ahorro al mes', P.mon ?? '', String(avg.v), '€')}${field('prate', 'Rentabilidad al año', P.rate ?? '', '0', '%')}
-    <label class="pf"><span>Hasta</span><div><select id="pyrs" class="inp">${[1, 2, 3, 4, 5, 6, 8, 10, 15, 20].map(k => `<option value="${k}" ${k === yrs ? 'selected' : ''}>${y0 + k}</option>`).join('')}</select></div></label></div>
-    <p class="hint" style="margin-bottom:0">${P.mon != null && P.mon !== '' ? 'Ahorro al mes puesto a mano.' : `Ahorro al mes: tu media de los últimos ${avg.k} meses cerrados, sin inversión.`} La rentabilidad es opcional (0 % = solo lo que ahorras). Lo que escribas se queda solo en este móvil.</p></section>`;
-  if (!cap0 && !mon) return h + '<div class="card"><div class="empty">Escribe cuánto tienes ahora para ver la proyección.</div></div>';
-  // gráfico
-  const W = 336, H = 210, L = 46, Rg = 12, T = 22, B = 24, xs = t => L + t / total * (W - L - Rg), maxV = Math.max(...pts.map(p => Math.max(p.a, p.b))), minV = Math.min(0, ...pts.map(p => Math.min(p.a, p.b)));
-  const step = (v => { const e = Math.pow(10, Math.floor(Math.log10(v / 4 || 1))); return [1, 2, 2.5, 5, 10].map(k => k * e).find(k => v / k <= 5); })(maxV - minV), top = Math.ceil(maxV / step) * step, bot = Math.floor(minV / step) * step;
-  const ys = v => T + (top - v) / (top - bot || 1) * (H - T - B), k0 = v => Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' M' : Math.abs(v) >= 1000 ? Math.round(v / 1000) + 'k' : Math.round(v);
-  const path = key => pts.map((p, i) => (i ? 'L' : 'M') + xs(p.t).toFixed(1) + ' ' + ys(p[key]).toFixed(1)).join(' ');
+    <label class="pf" style="margin-bottom:6px"><span>Hasta</span><div><select id="pyrs" class="inp">${[1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30].map(k => `<option value="${k}" ${k === yrs ? 'selected' : ''}>31 dic ${y0 + k}</option>`).join('')}</select></div></label>
+    ${pots.map(p => `<div class="pot" style="border-left-color:${p.c}"><div class="row" style="align-items:center;gap:6px"><input class="inp pin pnm" data-pi="${p.i}" data-k="name" value="${esc(P.pots[p.i].name || '')}" maxlength="30" placeholder="Nombre" aria-label="Nombre de la bolsa">${P.pots.length > 1 ? `<button class="x pdel" data-pi="${p.i}" aria-label="Quitar ${esc(p.name)}">✕</button>` : ''}</div>
+      <div class="pgrid">${inp(p, 'cap', 'Tengo ahora', '0', '€')}${inp(p, 'mon', 'Aporto al mes', p.i === 0 ? String(avg.v) : '0', '€')}${inp(p, 'rate', 'Rentabilidad al año', '0', '%')}<div class="pf"><span>Al año aporto</span><b class="num" style="display:block;padding:12px 2px;font-size:17px">${eur0(p.mon * 12)}</b></div></div>
+      ${p.auto ? `<p class="hint" style="margin:4px 0 0">Aporte al mes: tu ahorro medio de los últimos ${avg.k} meses, sin inversión. Escribe otro si quieres.</p>` : ''}</div>`).join('')}
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">${[['Inversión', 125, 7], ['Plan de pensiones', 125, 7], ['Otra bolsa', 0, 0]].map(([nm, mo, rt]) => `<button class="chip padd" data-nm="${nm}" data-mo="${mo}" data-rt="${rt}">+ ${nm}</button>`).join('')}</div>
+    <p class="hint" style="margin-bottom:0">Separa lo que es ahorro (0 % o lo que te dé la cuenta remunerada) de lo invertido, cada uno con su rentabilidad. Lo que escribas se queda solo en este móvil.</p></section>`;
+  if (!tot.some(v => v)) return h + '<div class="card"><div class="empty">Escribe cuánto tienes para ver la proyección.</div></div>';
+  // gráfico apilado
+  const W = 336, H = 220, L = 46, Rg = 14, T = 24, B = 24, xs = k => L + k / total * (W - L - Rg), maxV = Math.max(...tot), minV = Math.min(0, ...tot);
+  const step = (v => { const e = Math.pow(10, Math.floor(Math.log10(v / 4 || 1))); return [1, 2, 2.5, 5, 10].map(k => k * e).find(k => v / k <= 5); })(maxV - minV || 1), top = Math.ceil(maxV / step) * step, bot = Math.floor(minV / step) * step;
+  const ys = v => T + (top - v) / (top - bot || 1) * (H - T - B), k0 = v => Math.abs(v) >= 1e6 ? (v / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 }) + ' M' : Math.abs(v) >= 1000 ? Math.round(v / 1000) + 'k' : String(Math.round(v));
   const grid = []; for (let v = bot; v <= top + 1e-6; v += step) grid.push(`<line x1="${L}" x2="${W - Rg}" y1="${ys(v)}" y2="${ys(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${ys(v) + 4}" text-anchor="end">${k0(v)}</text>`);
-  const every = marks.length > 8 ? Math.ceil(marks.length / 8) : 1;
-  h += `<section class="card"><h2>Tu dinero hasta ${y0 + yrs} <small>a 31 dic de cada año</small></h2><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Proyección del dinero hasta ${y0 + yrs}">
-    ${grid.join('')}
-    <path d="${path('a')} L${xs(total)} ${ys(Math.max(0, bot))} L${xs(0)} ${ys(Math.max(0, bot))} Z" fill="var(--good)" fill-opacity=".12"/>
-    ${rate ? `<path d="${path('b')}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4"/>` : ''}
-    <path d="${path('a')}" fill="none" stroke="var(--good)" stroke-width="3" stroke-linejoin="round"/>
-    <circle cx="${xs(0)}" cy="${ys(cap0)}" r="4" fill="var(--ink)"/>
-    ${marks.map((p, i) => `<circle cx="${xs(p.t)}" cy="${ys(p.a)}" r="4" fill="var(--good)" stroke="var(--card)" stroke-width="2"/>${i % every === 0 || i === marks.length - 1 ? `<text x="${xs(p.t)}" y="${ys(p.a) - 9}" text-anchor="${i === marks.length - 1 ? 'end' : 'middle'}" style="fill:var(--ink);font-weight:700">${k0(p.a)}</text><text x="${xs(p.t)}" y="${H - 6}" text-anchor="${i === marks.length - 1 ? 'end' : 'middle'}">${marks.length > 6 ? "'" + String(p.y).slice(2) : p.y}</text>` : ''}`).join('')}
-    <text x="${xs(0)}" y="${H - 6}" text-anchor="start">Hoy</text></svg>
-    <div class="legend num" style="margin-top:6px"><span><i style="background:var(--good)"></i>${rate ? 'Con ' + rate.toLocaleString('es-ES') + ' % al año' : 'Ahorrando ' + eur0(mon) + '/mes'}</span>${rate ? `<span><i style="background:var(--muted)"></i>Sin rentabilidad</span>` : ''}</div></section>`;
-  // tabla
-  const rows = [...[1, 2, 3, 5, 10].filter(k => k <= yrs && m0 !== 11).map(k => ({ lbl: 'En ' + k + (k === 1 ? ' año' : ' años'), ...at(k * 12) })), ...marks.map(p => ({ lbl: '31 dic ' + p.y, a: p.a, b: p.b, hd: true }))];
-  h += `<section class="card"><h2>Números</h2>${rows.map((x, i) => `${x.hd && !rows[i - 1]?.hd ? '<div class="hint" style="margin:10px 0 2px;font-weight:700">Por años</div>' : ''}<div class="prow num"><span>${x.lbl}</span><b>${eur0(x.a)}</b>${rate ? `<small>${x.a - x.b >= 0 ? '+' : '−'}${eur0(Math.abs(x.a - x.b))} de rentabilidad</small>` : `<small>+${eur0(x.a - cap0)}</small>`}</div>`).join('')}
-    <p class="hint">Supone que ahorras lo mismo cada mes${rate ? ' y que la rentabilidad es constante, cosa que en bolsa no pasa' : ''}. No cuenta la inflación ni impuestos.</p></section>`;
+  const ks = Array.from({ length: total + 1 }, (_, k) => k); let acc = ks.map(() => 0); const areas = [];
+  for (const p of pots) { const lo = acc, hi = ks.map(k => lo[k] + p.ser[k]); areas.push(`<path d="${ks.map(k => (k ? 'L' : 'M') + xs(k).toFixed(1) + ' ' + ys(hi[k]).toFixed(1)).join(' ')} ${[...ks].reverse().map(k => 'L' + xs(k).toFixed(1) + ' ' + ys(lo[k]).toFixed(1)).join(' ')} Z" fill="${p.c}" fill-opacity=".75"/>`); acc = hi; }
+  const every = ends.length > 8 ? Math.ceil(ends.length / 8) : 1, last = ends.length - 1;
+  h += `<section class="card"><h2>Total a ${y0 + yrs} <small>a 31 dic de cada año</small></h2><div class="big num" style="font-size:30px;font-weight:800;margin:-2px 0 6px">${eur0(tot[total])}</div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Proyección apilada hasta ${y0 + yrs}">
+    ${grid.join('')}${areas.join('')}
+    <path d="${ks.map(k => (k ? 'L' : 'M') + xs(k).toFixed(1) + ' ' + ys(tot[k]).toFixed(1)).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="1.5"/>
+    <circle cx="${xs(0)}" cy="${ys(tot[0])}" r="3.5" fill="var(--ink)"/>
+    ${ends.map((e, i) => `<circle cx="${xs(e.k)}" cy="${ys(tot[e.k])}" r="3.5" fill="var(--ink)"/>${(last - i) % every === 0 ? `<text x="${xs(e.k)}" y="${ys(tot[e.k]) - 8}" text-anchor="${i === last ? 'end' : 'middle'}" style="fill:var(--ink);font-weight:700">${k0(tot[e.k])}</text><text x="${xs(e.k)}" y="${H - 6}" text-anchor="${i === last ? 'end' : 'middle'}">${ends.length > 6 ? "'" + String(e.y).slice(2) : e.y}</text>` : ''}`).join('')}
+    <text x="${xs(0)}" y="${H - 6}">Hoy</text></svg>
+    <div class="legend num" style="margin-top:6px;flex-wrap:wrap">${pots.map(p => `<span><i style="background:${p.c}"></i>${esc(p.name || 'Bolsa')}${p.rate ? ' · ' + p.rate.toLocaleString('es-ES') + ' %' : ''}</span>`).join('')}</div></section>`;
+  // por bolsa: aportado vs rentabilidad y comparador de tipos
+  const RATES = [0, 2, 5, 8, 12, 20];
+  h += pots.map(p => { const end = p.ser[total], put = p.cap + p.mon * total, gain = end - put;
+    return `<section class="card"><h2 style="display:flex;align-items:center;gap:8px;justify-content:flex-start"><i style="width:10px;height:10px;border-radius:3px;background:${p.c};display:inline-block;flex:none"></i><span style="flex:1">${esc(p.name || 'Bolsa')}</span><small>a ${y0 + yrs}</small></h2>
+      <div class="prow num"><span>Tendrías</span><b>${eur0(end)}</b></div>
+      <div class="prow num"><span>Lo que pones tú</span><b style="font-size:16px">${eur0(put)}</b><small>${eur0(p.cap)} de hoy + ${eur0(p.mon)}/mes × ${total} meses</small></div>
+      <div class="prow num"><span>Gana la rentabilidad</span><b style="font-size:16px" class="${gain >= 0 ? 'pos' : 'neg'}">${gain >= 0 ? '+' : '−'}${eur0(Math.abs(gain))}</b></div>
+      ${put > 0 ? `<div class="split"><b style="width:${Math.max(0, Math.min(100, put / Math.max(end, put) * 100))}%;background:${p.c}"></b></div>` : ''}
+      <div class="hint" style="margin:10px 0 2px;font-weight:700">Con otras rentabilidades</div>
+      <div class="rgrid num">${RATES.map(r => `<button class="rcell ${r === p.rate ? 'on' : ''} psr" data-pi="${p.i}" data-r="${r}"><span>${r} %</span><b>${k0(simPot(p, total, r)[total])}</b></button>`).join('')}</div></section>`; }).join('');
+  // tabla por años
+  h += `<section class="card"><h2>Año a año</h2>${ends.map(e => `<div class="prow num"><span>31 dic ${e.y}</span><b>${eur0(tot[e.k])}</b>${pots.length > 1 ? `<small>${pots.map(p => esc(p.name || 'Bolsa') + ' ' + eur0(p.ser[e.k])).join(' · ')}</small>` : ''}</div>`).join('')}
+    <p class="hint">Interés compuesto mensual: cada mes se suma la rentabilidad sobre lo que ya hay y luego tu aportación. Supone rentabilidad constante (en bolsa no lo es) y no cuenta inflación ni impuestos.</p></section>`;
   return h;
 }
 function bindProy() {
-  const set = (k, v) => { const P = D.settings.proy ||= {}; if (v === '' || v == null) delete P[k]; else P[k] = v; save(); render(); };
-  const num = v => { const t = String(v).replace(/[€%\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'); return t === '' ? '' : isFinite(+t) ? r2(+t) : ''; };
-  $('#pcap').onchange = e => set('cap', num(e.target.value)); $('#pmon').onchange = e => set('mon', num(e.target.value)); $('#prate').onchange = e => set('rate', num(e.target.value)); $('#pyrs').onchange = e => set('yrs', +e.target.value);
+  const P = proyData(), num = v => { const t = String(v).replace(/[€%\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'); return t === '' ? '' : isFinite(+t) ? r2(+t) : ''; };
+  const done = () => { save(); render(); };
+  $$('.pin').forEach(i => i.onchange = () => { const p = P.pots[+i.dataset.pi], k = i.dataset.k; p[k] = k === 'name' ? i.value.trim() : num(i.value); done(); });
+  $$('.pdel').forEach(b => b.onclick = () => { P.pots.splice(+b.dataset.pi, 1); done(); });
+  $$('.padd').forEach(b => b.onclick = () => { P.pots.push({ id: 'p' + uid(), name: b.dataset.nm, cap: '', mon: +b.dataset.mo || '', rate: +b.dataset.rt || '' }); done(); });
+  $$('.psr').forEach(b => b.onclick = () => { P.pots[+b.dataset.pi].rate = +b.dataset.r || ''; done(); });
+  $('#pyrs').onchange = e => { P.yrs = +e.target.value; done(); };
 }
 function rGraf() {
   if (V.gper === 'proy') return rProy();
@@ -624,7 +655,7 @@ function rAjustes() {
     <button class="btn ghost full" id="smm" style="margin-top:8px">Importar de la app anterior</button>
     <p class="hint">Los datos solo están en este móvil. Guarda una copia de vez en cuando: si borras los datos del navegador o desinstalas la app, se pierden. ${D.tx.length} movimientos.</p>
     <button class="btn danger full" id="swipe" style="margin-top:12px">Borrar todos los datos</button></section>
-  <p class="hint" style="text-align:center">Cuentas · versión 1.9 · sin anuncios ni conexión</p>`;
+  <p class="hint" style="text-align:center">Cuentas · versión 2.0 · sin anuncios ni conexión</p>`;
 }
 
 function bindAjustes() {
